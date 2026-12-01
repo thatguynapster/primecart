@@ -150,11 +150,13 @@ The production build checks all of these first (`scripts/production-env.mjs`): t
 - [ ] Business name and support details are what buyers should see on the payment page and receipts.
 - [ ] If merchants already exist: each one's `paystackSubaccountCode` is a **live** subaccount. Test-mode codes fail with live keys; fix with Settings → Payout details.
 
-**GitHub**
-- [ ] Settings → Secrets and variables → Actions: `DATABASE_URL` (the **read-only** user), `R2_ACCOUNT_ID`, `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`, and optionally `BACKUP_R2_BUCKET`.
-- [ ] `.github/workflows/db-backup.yml` must be on the **default branch** for the daily schedule to run. Check the default branch is `main`.
-- [ ] `main` is protected: changes by pull request only.
-- [ ] No `.env*` file except `.env.example` has ever been committed. If one has, replace every key in it.
+**GitHub** (needs part 2's backup token and part 3's read-only user first)
+- [ ] Repository → Settings → Secrets and variables → Actions → **Secrets** tab → New repository secret, once for each: `DATABASE_URL` (the **read-only** user's connection string, ending `/primecart?retryWrites=true&w=majority`), `R2_ACCOUNT_ID`, `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`, `BACKUP_R2_BUCKET` = `primecart-backups`. Repository secrets, not environment secrets and not Variables. GitHub never shows a secret again after it's saved, and workflows from other people's pull requests can't read them.
+- [x] The default branch is `main` (checked 2026-12-01), so the daily schedule will run once `.github/workflows/db-backup.yml` reaches `main` with the deploy merge. Until then it isn't listed under Actions; the first run is part 12c.
+- [ ] `main` is protected. Settings → Rules → Rulesets → New ruleset → New branch ruleset: name `Protect main`, Enforcement **Active**, target **Include default branch**, rules **Restrict deletions**, **Block force pushes** and **Require a pull request before merging** with 0 required approvals (with 1, you couldn't merge your own pull requests). Leave the bypass list empty.
+- [ ] Settings → General → Pull Requests: **Allow merge commits** is on (part 12 merges with a merge commit).
+- [ ] Your GitHub Settings → Notifications → Actions: failed workflows email you, so a failed backup doesn't go unnoticed.
+- [x] No `.env*` file except `.env.example` has ever been committed (checked 2026-12-01, every branch). Values that were once in `.env.example` were placeholders, the public domain and an old plan code no longer used.
 
 ## 9. Founding merchants
 
