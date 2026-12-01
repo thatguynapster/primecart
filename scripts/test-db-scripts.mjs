@@ -7,7 +7,8 @@
  *   npm run test:db
  *
  * Covers brief T13's "db:backfill-d18 run twice" and T0's restore test:
- * idempotent backfill, founding end date never moves, checkout-on stays on,
+ * idempotent backfill, old founding deals copied with their end date, the
+ * write-once founding grant, checkout-on stays on,
  * BSON types (double vs int, ObjectId, Date) survive backup -> restore, the
  * unique subdomain index is recreated, and restore refuses a non-empty target.
  */
@@ -31,11 +32,12 @@ const check = (cond, label) => {
   if (!cond) failures += 1;
 };
 
-function run(script, args, env) {
+function run(script, args, env, input) {
   const r = spawnSync(process.execPath, [join(PROJECT, script), ...args], {
     cwd: PROJECT,
     env: { ...process.env, ...env },
     encoding: "utf8",
+    input,
   });
   return { code: r.status, out: (r.stdout || "") + (r.stderr || "") };
 }
@@ -55,7 +57,9 @@ const ids = { legacy: new ObjectId(), founding: new ObjectId(), notOnboarded: ne
 const store = (sub) => ({ subdomain: sub, businessName: sub, primaryColor: "#000000", isActive: true, createdAt: new Date("2026-08-01T00:00:00Z") });
 await src.collection("Merchant").insertMany([
   { _id: ids.legacy, clerkUserId: "u1", email: "a@x.test", name: "A", createdAt: new Date(), updatedAt: new Date(), storefront: store("legacy"), paystackSubaccountCode: "ACCT_legacy" },
-  { _id: ids.founding, clerkUserId: "u2", email: "b@x.test", name: "B", createdAt: new Date(), updatedAt: new Date(), storefront: store("founding") },
+  // Founding the old way (a FOUNDING_MERCHANT_IDS deploy): the backfill copies it into foundingDeal.
+  { _id: ids.founding, clerkUserId: "u2", email: "b@x.test", name: "B", createdAt: new Date(), updatedAt: new Date(), storefront: store("founding"),
+    plan: "FOUNDING", priceOverridePercent: new Int32(50), priceOverrideEndsAt: new Date("2027-11-20T00:00:00Z") },
   { _id: ids.notOnboarded, clerkUserId: "u3", email: "c@x.test", name: "C", createdAt: new Date(), updatedAt: new Date() },
   { _id: ids.switchedOn, clerkUserId: "u4", email: "d@x.test", name: "D", createdAt: new Date(), updatedAt: new Date(), storefront: store("switchedon"),
     subscriptionStatus: "TRIAL", plan: "STANDARD", trialEndsAt: new Date("2026-12-01T00:00:00Z"), storefrontPaymentsEnabled: true, paystackSubaccountCode: "ACCT_d" },
@@ -81,23 +85,31 @@ await src.collection("Order").insertOne({
 const openOrderBefore = EJSON.stringify(await src.collection("Order").findOne({}), { relaxed: false });
 
 // ---------------------------------------------------------------- backfill twice
-const env = { DATABASE_URL: SRC, FOUNDING_MERCHANT_IDS: ids.founding.toHexString() };
+const env = { DATABASE_URL: SRC };
 const r1 = run("scripts/backfill-d18.mjs", [], env);
 console.log(r1.out.trim());
 check(r1.code === 0, "backfill run 1 exits 0");
 const after1 = Object.fromEntries((await src.collection("Merchant").find().toArray()).map((m) => [m._id.toHexString(), m]));
 
 const L = after1[ids.legacy.toHexString()];
-check(L.subscriptionStatus === "TRIAL" && L.plan === "STANDARD", "legacy merchant -> TRIAL / STANDARD");
+check(L.subscriptionStatus === "TRIAL" && L.foundingDeal === undefined, "legacy merchant -> TRIAL, no founding deal");
 const trialDays = (L.trialEndsAt - Date.now()) / 864e5;
 check(trialDays > 13.9 && trialDays <= 14, `legacy trial ~14 days (${trialDays.toFixed(3)})`);
 check(L.storefrontPaymentsEnabled === false, "legacy merchant checkout off");
 check(L.paystackSubaccountCode === "ACCT_legacy", "legacy subaccount kept");
 
 const F = after1[ids.founding.toHexString()];
-check(F.plan === "FOUNDING" && F.priceOverridePercent === 50, "founding plan 50%");
-const months = (F.priceOverrideEndsAt.getUTCFullYear() - new Date().getUTCFullYear()) * 12 + F.priceOverrideEndsAt.getUTCMonth() - new Date().getUTCMonth();
-check(months === 12, "founding ends in 12 months");
+check(
+  F.foundingDeal?.percent === 50 && F.foundingDeal.months === 12 &&
+    F.foundingDeal.endsAt.toISOString() === "2027-11-20T00:00:00.000Z" &&
+    F.foundingDeal.grantedAt.toISOString() === "2026-11-20T00:00:00.000Z",
+  "old founding deal copied into foundingDeal, same end date"
+);
+const dealTypes = await src.collection("Merchant").aggregate([
+  { $match: { _id: ids.founding } },
+  { $project: { p: { $type: "$foundingDeal.percent" }, m: { $type: "$foundingDeal.months" }, e: { $type: "$foundingDeal.endsAt" }, g: { $type: "$foundingDeal.grantedAt" } } },
+]).toArray();
+check(JSON.stringify(dealTypes[0] && [dealTypes[0].p, dealTypes[0].m, dealTypes[0].e, dealTypes[0].g]) === '["int","int","date","date"]', "copied deal stored as int and date, as Prisma reads it");
 
 const C = after1[ids.notOnboarded.toHexString()];
 check(C.subscriptionStatus === undefined && C.trialEndsAt === undefined, "not-onboarded merchant gets no trial clock");
@@ -106,7 +118,7 @@ check(C.storefrontPaymentsEnabled === false, "not-onboarded merchant checkout of
 const P = after1[ids.phase13.toHexString()];
 const pDays = (P.trialEndsAt - Date.now()) / 864e5;
 check(P.subscriptionStatus === "TRIAL" && pDays > 13.9 && pDays <= 14, "stale Phase 13 status (EXPIRED, no D-18 dates) -> fresh 14-day TRIAL");
-check(P.storefrontPaymentsEnabled === false && P.plan === "STANDARD", "stale Phase 13 merchant checkout off, STANDARD");
+check(P.storefrontPaymentsEnabled === false, "stale Phase 13 merchant checkout off");
 
 const D = after1[ids.switchedOn.toHexString()];
 check(D.storefrontPaymentsEnabled === true, "merchant who switched checkout on stays on");
@@ -122,24 +134,44 @@ check(/"modified":0[,}].*"modified":0[,}].*"modified":0[,}]/.test(r2.out.replace
 const openOrderAfter = EJSON.stringify(await src.collection("Order").findOne({}), { relaxed: false });
 check(openOrderBefore === openOrderAfter, "open Paystack order untouched");
 
-const bad = run("scripts/backfill-d18.mjs", [], { ...env, FOUNDING_MERCHANT_IDS: "not-an-id" });
-check(bad.code !== 0, "invalid FOUNDING_MERCHANT_IDS fails the build");
+const stale = run("scripts/backfill-d18.mjs", [], { ...env, FOUNDING_MERCHANT_IDS: ids.legacy.toHexString() });
+const legacyAfterStale = await src.collection("Merchant").findOne({ _id: ids.legacy });
+check(stale.code === 0 && legacyAfterStale.foundingDeal === undefined && /no longer used/.test(stale.out), "a leftover FOUNDING_MERCHANT_IDS grants nothing and warns");
 
 const listed = run("scripts/list-merchants.mjs", [], { DATABASE_URL: SRC });
-check(listed.code === 0 && listed.out.includes(ids.founding.toHexString()) && /FOUNDING until \d{4}-\d{2}-\d{2}/.test(listed.out), "db:list-merchants shows ids and the founding plan");
+check(listed.code === 0 && listed.out.includes(ids.founding.toHexString()) && listed.out.includes("FOUNDING until 2027-11-20"), "db:list-merchants shows ids and the founding plan");
 check(!listed.out.includes(ids.notOnboarded.toHexString()), "db:list-merchants lists only merchants with a shop");
 check(!/@x\.test/.test(listed.out), "db:list-merchants prints no emails");
 
-// Founding added after launch: a second id on a later deploy gets the deal,
-// the first one's end date doesn't move.
-const lateId = ids.legacy.toHexString();
-const foundingEndBefore = (await src.collection("Merchant").findOne({ _id: ids.founding })).priceOverrideEndsAt.toISOString();
-const late = run("scripts/backfill-d18.mjs", [], { ...env, FOUNDING_MERCHANT_IDS: `${ids.founding.toHexString()},${lateId}` });
-const lateM = await src.collection("Merchant").findOne({ _id: ids.legacy });
-const foundingAfter = await src.collection("Merchant").findOne({ _id: ids.founding });
-check(late.code === 0 && lateM.plan === "FOUNDING" && lateM.priceOverridePercent === 50 && lateM.priceOverrideEndsAt > new Date(), "founding id added later gets 50% for 12 months on the next deploy");
-check(lateM.trialEndsAt.toISOString() === L.trialEndsAt.toISOString(), "late founding merchant keeps their trial date");
-check(foundingAfter.priceOverrideEndsAt.toISOString() === foundingEndBefore, "existing founding end date unchanged when another id is added");
+// ---------------------------------------------------------------- founding grant
+const grant = (id, input, extra = []) => run("scripts/grant-founding.mjs", [id, ...extra], { DATABASE_URL: SRC }, input);
+const merchantDoc = (id) => src.collection("Merchant").findOne({ _id: id });
+const legacyId = ids.legacy.toHexString();
+
+const declined = grant(legacyId, "no\n");
+check(declined.code === 0 && /Nothing changed/.test(declined.out) && (await merchantDoc(ids.legacy)).foundingDeal === undefined, "grant asks first, and anything but yes writes nothing");
+check(declined.out.includes("legacy (legacy)") && !/@x\.test/.test(declined.out), "grant names the shop, prints no email");
+
+const granted = grant(legacyId, "yes\n");
+const G = (await merchantDoc(ids.legacy)).foundingDeal;
+const grantedMonths = G && (G.endsAt.getUTCFullYear() - G.grantedAt.getUTCFullYear()) * 12 + G.endsAt.getUTCMonth() - G.grantedAt.getUTCMonth();
+check(granted.code === 0 && /Granted/.test(granted.out) && G?.percent === 50 && G.months === 12 && grantedMonths === 12 && Date.now() - G.grantedAt < 60_000, "typing yes grants 50% for 12 months from now");
+check((await merchantDoc(ids.legacy)).trialEndsAt.toISOString() === L.trialEndsAt.toISOString(), "granting keeps the trial date");
+
+const dealBefore = EJSON.stringify((await merchantDoc(ids.legacy)).foundingDeal, { relaxed: false });
+const twice = grant(legacyId, "", ["--yes"]);
+check(twice.code === 0 && /already has/.test(twice.out) && EJSON.stringify((await merchantDoc(ids.legacy)).foundingDeal, { relaxed: false }) === dealBefore, "granting again changes nothing");
+const copied = grant(ids.founding.toHexString(), "", ["--yes"]);
+check(copied.code === 0 && /already has.*until 2027-11-20/.test(copied.out), "a copied old deal reads back through Prisma and isn't re-granted");
+
+const noShop = grant(ids.notOnboarded.toHexString(), "", ["--yes"]);
+check(noShop.code !== 0 && (await merchantDoc(ids.notOnboarded)).foundingDeal === undefined, "no deal for a merchant without a shop");
+check(grant("not-an-id", "", ["--yes"]).code !== 0 && grant(new ObjectId().toHexString(), "", ["--yes"]).code !== 0, "a bad or unknown id fails");
+
+const dealsBefore = EJSON.stringify(await src.collection("Merchant").find({}, { projection: { foundingDeal: 1 } }).sort({ _id: 1 }).toArray(), { relaxed: false });
+const r3 = run("scripts/backfill-d18.mjs", [], env);
+const dealsAfter = EJSON.stringify(await src.collection("Merchant").find({}, { projection: { foundingDeal: 1 } }).sort({ _id: 1 }).toArray(), { relaxed: false });
+check(r3.code === 0 && dealsBefore === dealsAfter && /"foundingDeals":2/.test(r3.out.replace(/\s/g, "")), "a later deploy leaves every deal as it is");
 
 // ---------------------------------------------------------------- backup -> restore
 if (existsSync(BACKUP)) unlinkSync(BACKUP);

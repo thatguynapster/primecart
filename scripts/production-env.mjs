@@ -69,7 +69,8 @@ const REQUIRED = {
 const FORBIDDEN = ["RESEND_BASE_URL", "BACKUP_ON_BUILD", "BACKUP_PREFIX", "BACKUP_SOURCE"];
 
 /** Left over from removed features. Harmless. */
-const UNUSED = ["PAYSTACK_PUBLIC_KEY", "PAYSTACK_PLAN_CODE"];
+// FOUNDING_MERCHANT_IDS: founding deals are granted with npm run founding:grant.
+const UNUSED = ["PAYSTACK_PUBLIC_KEY", "PAYSTACK_PLAN_CODE", "FOUNDING_MERCHANT_IDS"];
 
 export const REQUIRED_NAMES = Object.keys(REQUIRED);
 
@@ -94,14 +95,6 @@ export function checkProductionEnv(env) {
 
   for (const name of FORBIDDEN) {
     if (env[name]) errors.push(`${name} must not be set in production`);
-  }
-
-  // Set for the first deploy only, then removed.
-  const founding = env.FOUNDING_MERCHANT_IDS;
-  if (!founding) {
-    warnings.push("FOUNDING_MERCHANT_IDS is not set (fine unless founding merchants are still to be applied)");
-  } else if (!founding.split(",").every((id) => /^[0-9a-f]{24}$/i.test(id.trim()))) {
-    errors.push("FOUNDING_MERCHANT_IDS must be 24-character ids separated by commas");
   }
 
   for (const name of UNUSED) {

@@ -5,17 +5,18 @@
  * deploy (e.g. switch checkout back off for someone who turned it on).
  *
  * Steps:
- *   1. Onboarded merchants with no subscription yet -> 14-day TRIAL from now,
- *      plan STANDARD. Merchants who haven't finished onboarding are left
+ *   1. Onboarded merchants with no subscription yet -> 14-day TRIAL from now.
+ *      Merchants who haven't finished onboarding are left
  *      alone: onboarding starts their trial (src/app/(app)/onboarding/
  *      actions.ts), so the clock doesn't run before they have a shop.
  *   2. Any merchant with no checkout setting -> checkout off (D-18a).
  *      Existing paystackSubaccountCode values are kept, so switching checkout
  *      back on needs no payout setup.
- *   3. FOUNDING_MERCHANT_IDS (comma-separated ObjectIds; set on Production
- *      only) whose plan isn't FOUNDING yet -> FOUNDING, 50% for 12 months.
- *      priceOverrideEndsAt is only ever set when missing, so a redeploy can
- *      never extend the deal.
+ *   3. Founding deals stored the old way (priceOverridePercent and
+ *      priceOverrideEndsAt, from the FOUNDING_MERCHANT_IDS deploys) are copied
+ *      into `foundingDeal`, keeping their end date, where it isn't set yet.
+ *      New deals are granted with scripts/grant-founding.mjs, not here, so a
+ *      deploy never grants, changes or extends one.
  *
  * Open Paystack orders are not touched: they settle or expire as before.
  *
@@ -30,28 +31,10 @@ import { PrismaClient } from "@prisma/client";
 const prisma = new PrismaClient();
 
 const TRIAL_DAYS = 14;
-const FOUNDING_PERCENT = 50;
-const FOUNDING_MONTHS = 12;
+/** What the old-style deals were granted for (D-18). */
+const OLD_DEAL_MONTHS = 12;
 
 const ejsonDate = (date) => ({ $date: date.toISOString() });
-
-/** Calendar months, clamped to month end. Mirrors src/lib/billing/plans.ts. */
-function addMonths(date, months) {
-  const month = date.getUTCMonth() + months;
-  const year = date.getUTCFullYear() + Math.floor(month / 12);
-  const target = ((month % 12) + 12) % 12;
-  const lastDay = new Date(Date.UTC(year, target + 1, 0)).getUTCDate();
-  return new Date(
-    Date.UTC(
-      year,
-      target,
-      Math.min(date.getUTCDate(), lastDay),
-      date.getUTCHours(),
-      date.getUTCMinutes(),
-      date.getUTCSeconds()
-    )
-  );
-}
 
 // `field: null` matches both a missing field and an explicit null.
 const ONBOARDED = { "storefront.subdomain": { $exists: true } };
@@ -69,21 +52,6 @@ async function updateMany(q, u) {
   });
   if (result.ok !== 1) throw new Error(`update failed: ${JSON.stringify(result)}`);
   return { matched: result.n, modified: result.nModified };
-}
-
-function foundingIds() {
-  const raw = process.env.FOUNDING_MERCHANT_IDS ?? "";
-  const ids = raw
-    .split(",")
-    .map((id) => id.trim())
-    .filter(Boolean);
-  const invalid = ids.filter((id) => !/^[0-9a-f]{24}$/i.test(id));
-  if (invalid.length > 0) {
-    // Fail loudly: a typo here would silently charge a founding merchant
-    // full price.
-    throw new Error(`FOUNDING_MERCHANT_IDS has invalid ids: ${invalid.join(", ")}`);
-  }
-  return ids;
 }
 
 async function main() {
@@ -104,35 +72,38 @@ async function main() {
       },
     }
   );
-  // Plan separately, only where missing, so it can never overwrite FOUNDING.
-  summary.planDefaulted = await updateMany(
-    { ...ONBOARDED, plan: null },
-    { $set: { plan: "STANDARD" } }
-  );
-
   // 2. Checkout off where never set (D-18a).
   summary.checkoutDefaultedOff = await updateMany(
     { storefrontPaymentsEnabled: null },
     { $set: { storefrontPaymentsEnabled: false } }
   );
 
-  // 3. Founding merchants.
-  const ids = foundingIds();
-  if (ids.length > 0) {
-    const byId = { _id: { $in: ids.map((id) => ({ $oid: id })) } };
-    summary.foundingPlan = await updateMany(
-      { ...byId, plan: { $ne: "FOUNDING" } },
-      { $set: { plan: "FOUNDING", priceOverridePercent: FOUNDING_PERCENT } }
-    );
-    summary.foundingEndsAtSet = await updateMany(
-      { ...byId, priceOverrideEndsAt: null },
-      { $set: { priceOverrideEndsAt: ejsonDate(addMonths(now, FOUNDING_MONTHS)) } }
-    );
-    summary.foundingIdsConfigured = ids.length;
-    summary.foundingIdsFound = await count(byId);
-  } else {
-    summary.foundingIdsConfigured = 0;
-  }
+  // 3. Old-style founding deals -> foundingDeal, same percent and end date.
+  // grantedAt wasn't stored; the end date less the deal's 12 months is it.
+  // An update pipeline, so each merchant's own values are copied. Only where
+  // foundingDeal is missing: an existing deal is never rewritten.
+  summary.foundingDealsCopied = await updateMany(
+    {
+      foundingDeal: null,
+      priceOverridePercent: { $gt: 0, $lt: 100 },
+      priceOverrideEndsAt: { $type: "date" },
+    },
+    [
+      {
+        $set: {
+          foundingDeal: {
+            grantedAt: {
+              $dateSubtract: { startDate: "$priceOverrideEndsAt", unit: "month", amount: OLD_DEAL_MONTHS },
+            },
+            percent: { $toInt: "$priceOverridePercent" },
+            months: { $toInt: OLD_DEAL_MONTHS },
+            endsAt: "$priceOverrideEndsAt",
+          },
+        },
+      },
+    ]
+  );
+  summary.foundingDeals = await count({ foundingDeal: { $type: "object" } });
 
   const remaining = await count({
     ...ONBOARDED,
@@ -147,10 +118,9 @@ async function main() {
       `${remaining} onboarded merchant(s) still missing subscriptionStatus or storefrontPaymentsEnabled after backfill`
     );
   }
-  if (ids.length > 0 && summary.foundingIdsFound !== ids.length) {
-    // Not fatal: the ids may belong to the other environment's database.
+  if (process.env.FOUNDING_MERCHANT_IDS) {
     console.warn(
-      `FOUNDING_MERCHANT_IDS: ${ids.length} configured, ${summary.foundingIdsFound} found in this database.`
+      "FOUNDING_MERCHANT_IDS is no longer used and was ignored: grant the deal with `npm run founding:grant` and remove the variable."
     );
   }
 }

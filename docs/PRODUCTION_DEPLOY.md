@@ -130,14 +130,13 @@ Never give Preview a production value or the other way round: Preview builds run
 | `NOTIFICATIONS_FROM_EMAIL` | e.g. `PrimeCart <noreply@primecart.app>` | **Build fails** (also if it's `@resend.dev`) |
 | `ADMIN_NOTIFICATION_EMAIL` | Your inbox | **Build fails** |
 | `SUPPORT_EMAIL` | Part 5 mailbox | **Build fails** |
-| `FOUNDING_MERCHANT_IDS` | Part 9. Comma-separated ids | Founding merchants pay list price |
 
-The production build checks all of these first (`scripts/production-env.mjs`): that each is set, has no stray spaces or quotes, and is a live value rather than a test one. Except `FOUNDING_MERCHANT_IDS`, a missing or wrong one stops the build before the backup or any database change, and the log lists every problem at once, names only. To check a local copy instead, put the values in `.env.prod` (gitignored) and run `npm run env:check`. It reads that file, not Vercel, so the production build's own check is the one that counts.
+The production build checks all of these first (`scripts/production-env.mjs`): that each is set, has no stray spaces or quotes, and is a live value rather than a test one. A missing or wrong one stops the build before the backup or any database change, and the log lists every problem at once, names only. To check a local copy instead, put the values in `.env.prod` (gitignored) and run `npm run env:check`. It reads that file, not Vercel, so the production build's own check is the one that counts.
 
 - [ ] **[Stop]** All of the above set.
 - [ ] **[Stop]** Preview's `DATABASE_URL` is `primecart-dev`, with Clerk and Paystack **test** keys.
 - [ ] **Not set** in Production: `RESEND_BASE_URL`, `BACKUP_ON_BUILD`, `BACKUP_PREFIX`, `BACKUP_SOURCE` (tests and backups only).
-- [ ] Remove if present (no longer used): `PAYSTACK_PLAN_CODE`, `PAYSTACK_PUBLIC_KEY`.
+- [ ] Remove if present (no longer used): `PAYSTACK_PLAN_CODE`, `PAYSTACK_PUBLIC_KEY`, `FOUNDING_MERCHANT_IDS`.
 
 ## 8. Other services to prepare
 
@@ -158,20 +157,18 @@ The production build checks all of these first (`scripts/production-env.mjs`): t
 
 ## 9. Founding merchants
 
-Trials start on the production deploy, and the 12 founding months start on the deploy that applies the ids. The ids belong to the **production** database.
+**Done after the deploy, not before it**, whenever each founding merchant has a shop: no redeploy and no environment variable. Until then they're on the normal 14-day trial like everyone else. The deal is saved on the merchant once and never changed by a deploy or by the app.
 
-**If they already exist in production:**
-- [ ] Find the ids. In PowerShell, pointing at production:
+- [ ] Find their ids, and grant each one, from your own machine (it needs to reach Atlas). In PowerShell, in the project folder:
   ```powershell
   $env:DATABASE_URL = Read-Host "Production connection string"
   npm run db:list-merchants
+  npm run founding:grant -- <id>
   Remove-Item Env:DATABASE_URL
   ```
-  Or Atlas → `Merchant`, filter `{ "storefront.subdomain": { "$exists": true } }`.
-- [ ] Check each id against the shop name. A valid id for the wrong shop gives **that** shop the discount.
-- [ ] Set `FOUNDING_MERCHANT_IDS` (Production) **before** the deploy.
-
-**If they sign up after launch:** do the same after they finish setting up, then redeploy production. A payment they start at list price before that isn't adjusted automatically.
+  `db:list-merchants` shows each shop with its id. `founding:grant` shows the shop's name and asks you to type `yes`: check it's the right shop before you do. Then it saves 50% off for 12 months **from that moment**, once. Running it again for the same shop changes nothing.
+- [ ] `npm run db:list-merchants` again: each founding shop shows `FOUNDING until <date>`, and its Billing page shows "Founding price until …" and 50% prices.
+- [ ] Grant it before their trial ends. A payment they start at list price before the grant still counts if they finish it after, but isn't reduced to 50%.
 
 - [ ] Send each one their private terms: 50% off any interval for 12 months, in return for a monthly 20-minute call, a testimonial and one referral; then list price, with 30 days' notice.
 
@@ -217,10 +214,7 @@ Trials start on the production deploy, and the 12 founding months start on the d
   - `Backup uploaded: r2://primecart-backups/production/…`
   - the schema push and index creation
   - `D-18 backfill summary: {… "onboardedStillMissing":0}`
-  - `"foundingIdsConfigured":N,"foundingIdsFound":N` with the same N
 - [ ] If it fails, the old site stays up. Fix and redeploy: every step is safe to run again.
-- [ ] **Remove `FOUNDING_MERCHANT_IDS`** once the numbers match. The deal stays on the merchant's record. If you later reset a merchant to standard with the id still set, the next deploy makes them founding again.
-
 - [ ] **Re-open sign-ups** in Clerk (undo part 0), once 12a passes.
 
 ### 12a. Straight after
@@ -237,7 +231,7 @@ Trials start on the production deploy, and the 12 founding months start on the d
 | `/privacy` and `/terms` | Open, with the right support address |
 | Sign in as an existing merchant | Their own shop, products and orders |
 | Merchant and order counts in Atlas | Same as before |
-| Billing page | 14-day trial; founding shops show "Founding price until …" |
+| Billing page | 14-day trial. Then grant the founding deals (part 9) | 
 
 ### 12b. Scheduled jobs (cron-job.org)
 
