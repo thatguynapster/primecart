@@ -19,7 +19,11 @@ export const STOREFRONT_PAYMENT_HOLD_HOURS = 24;
 /** T10: when an unpaid checkout-on order gets its one payment reminder. */
 export const PAYMENT_REMINDER_MINUTES = 30;
 
-/** Founding deal (D-18): 50% off any interval, for 12 months. */
+/**
+ * Founding deal (D-18): 50% off any interval, for 12 months. Used when a deal
+ * is granted (scripts/grant-founding.mjs); a granted deal keeps its own
+ * percent and end date, so changing these never changes an existing deal.
+ */
 export const FOUNDING_DISCOUNT_PERCENT = 50;
 export const FOUNDING_MONTHS = 12;
 
@@ -41,12 +45,14 @@ export function parseInterval(value: unknown): BillingInterval | null {
     : null;
 }
 
+/** The part of a founding deal that pricing reads. */
+export type FoundingTerms = { percent: number; endsAt: Date };
+
 /** The subset of Merchant that pricing and periods depend on. */
 export type BillingFields = {
   currentPeriodEnd: Date | null;
   trialEndsAt: Date | null;
-  priceOverridePercent: number | null;
-  priceOverrideEndsAt: Date | null;
+  foundingDeal: FoundingTerms | null;
 };
 
 /**
@@ -78,13 +84,14 @@ export function nextPeriodStart(
  * founding price in full (D-18 assumption).
  */
 export function pricePesewas(
-  merchant: Pick<BillingFields, "priceOverridePercent" | "priceOverrideEndsAt">,
+  merchant: Pick<BillingFields, "foundingDeal">,
   interval: BillingInterval,
   periodStart: Date
 ): number {
   const list = INTERVALS[interval].pesewas;
-  if (discountApplies(merchant, periodStart)) {
-    return Math.round((list * (100 - merchant.priceOverridePercent!)) / 100);
+  const deal = merchant.foundingDeal;
+  if (deal && discountApplies(merchant, periodStart)) {
+    return Math.round((list * (100 - deal.percent)) / 100);
   }
   return list;
 }
@@ -92,8 +99,7 @@ export function pricePesewas(
 /**
  * Whether a paid quote buys the time it was quoted for. Paying at least the
  * current price is accepted: a merchant who started a payment at list price
- * and became founding before paying (FOUNDING_MERCHANT_IDS added after
- * launch) must still get their time, not a REVIEW flag. Paying less is
+ * and was granted the founding deal before paying must still get their time, not a REVIEW flag. Paying less is
  * rejected — a tampered amount, or a founding quote paid after the deal
  * ended.
  */
@@ -102,16 +108,15 @@ export function quoteCovers(quotedPesewas: number, expectedPesewas: number): boo
 }
 
 export function discountApplies(
-  merchant: Pick<BillingFields, "priceOverridePercent" | "priceOverrideEndsAt">,
+  merchant: Pick<BillingFields, "foundingDeal">,
   periodStart: Date
 ): boolean {
-  const percent = merchant.priceOverridePercent;
+  const deal = merchant.foundingDeal;
   return (
-    percent != null &&
-    percent > 0 &&
-    percent < 100 &&
-    merchant.priceOverrideEndsAt != null &&
-    periodStart.getTime() < merchant.priceOverrideEndsAt.getTime()
+    deal != null &&
+    deal.percent > 0 &&
+    deal.percent < 100 &&
+    periodStart.getTime() < deal.endsAt.getTime()
   );
 }
 

@@ -44,10 +44,8 @@ export function getBillingState(merchant: Merchant): BillingState {
   const now = new Date();
   const status = effectiveStatus(merchant, now);
   const endsAt = accessEndsAt(merchant, now);
-  const foundingActive =
-    merchant.priceOverridePercent != null &&
-    merchant.priceOverrideEndsAt != null &&
-    merchant.priceOverrideEndsAt.getTime() > now.getTime();
+  const deal = merchant.foundingDeal;
+  const foundingActive = deal != null && discountApplies(merchant, now);
 
   return {
     status,
@@ -57,7 +55,7 @@ export function getBillingState(merchant: Merchant): BillingState {
     locked: isClosed(merchant, now),
     offlineAt: status === "LAPSED" ? offlineAt(merchant) : null,
     offline: isOffline(merchant, now),
-    foundingUntil: foundingActive ? merchant.priceOverrideEndsAt : null,
+    foundingUntil: foundingActive ? deal.endsAt : null,
   };
 }
 

@@ -46,13 +46,17 @@ model Merchant {
   // unchanged, and scripts/backfill-d18.mjs fills them on deploy. LAPSED is
   // never stored — it is computed from the dates (src/lib/billing/status.ts),
   // so nothing has to run at the moment a period ends.
-  subscriptionStatus   String? // "TRIAL" | "ACTIVE"
-  plan                 String? // "STANDARD" | "FOUNDING"
-  billingInterval      String? // "MONTHLY" | "QUARTERLY" | "YEARLY" — last chosen, preselects renewal
-  priceOverridePercent Int? // founding: 50; null = no discount
-  priceOverrideEndsAt  DateTime? // founding deal end; never moved once set
-  trialEndsAt          DateTime? // set once; non-null = trial already used
-  currentPeriodEnd     DateTime?
+  subscriptionStatus String? // "TRIAL" | "ACTIVE"
+  billingInterval    String? // "MONTHLY" | "QUARTERLY" | "YEARLY" — last chosen, preselects renewal
+  trialEndsAt        DateTime? // set once; non-null = trial already used
+  currentPeriodEnd   DateTime?
+
+  // The founding deal, if this merchant has one. Write-once: only
+  // scripts/grant-founding.mjs sets it, and only when it is empty; no app
+  // code ever writes it. Pricing reads it (src/lib/billing/plans.ts). The
+  // older plan / priceOverridePercent / priceOverrideEndsAt fields are
+  // copied into it by scripts/backfill-d18.mjs and no longer read.
+  foundingDeal FoundingDeal?
 
   // D-18a — storefront checkout add-on. null/false = off: shoppers place
   // orders without paying and the merchant arranges payment on WhatsApp.
@@ -96,6 +100,17 @@ type DeliveryOption {
 
 // storefront.subdomain and storefront.customDomain need indexes that Prisma
 // cannot declare on embedded types. They are created by prisma/indexes.ts.
+/** A founding merchant's deal, fixed when granted (see Merchant.foundingDeal). */
+type FoundingDeal {
+  grantedAt DateTime
+  /** Discount off list price, e.g. 50. */
+  percent   Int
+  /** Length of the deal when granted, e.g. 12. */
+  months    Int
+  /** Periods that start before this get the discount. */
+  endsAt    DateTime
+}
+
 type MerchantStorefront {
   subdomain    String
   customDomain String?

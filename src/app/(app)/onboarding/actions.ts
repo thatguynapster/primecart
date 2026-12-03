@@ -74,10 +74,9 @@ export async function completeOnboarding(
 
   // D-18: the trial is set once. A merchant who somehow onboards again (or
   // was already given a trial by the deploy backfill) keeps the dates they
-  // have, and a founding plan is never downgraded to STANDARD here.
+  // have. A founding deal is never touched here (see Merchant.foundingDeal).
   const now = new Date();
   const subscription = {
-    ...(merchant.plan == null && { plan: "STANDARD" }),
     // Keyed on the date, not the status: a stale Phase 13 status (13–24 Aug
     // 2026 sign-ups) must not stop the trial from starting.
     ...(merchant.trialEndsAt == null &&
