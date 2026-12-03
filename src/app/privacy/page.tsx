@@ -1,11 +1,13 @@
 import Link from "next/link";
 
 import { BusinessDetails, LegalPage, supportEmail } from "@/components/site/legal-page";
+import { sitePagePreview } from "@/lib/site-preview";
 
-export const metadata = {
-  title: "Privacy Policy — PrimeCart",
-  description: "What PrimeCart collects from merchants and shoppers, why, and your choices.",
-};
+export const metadata = sitePagePreview(
+  "/privacy",
+  "Privacy Policy — PrimeCart",
+  "What PrimeCart collects from merchants and shoppers, why, and your choices."
+);
 
 /**
  * DRAFT. Needs review by someone qualified before it's relied on

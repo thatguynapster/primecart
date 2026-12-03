@@ -2,11 +2,13 @@ import Link from "next/link";
 
 import { BusinessDetails, LegalPage } from "@/components/site/legal-page";
 import { BUSINESS, TERMS_VERSION, formatLegalDate } from "@/lib/legal";
+import { sitePagePreview } from "@/lib/site-preview";
 
-export const metadata = {
-  title: "Terms of Service — PrimeCart",
-  description: "The terms for running a shop on PrimeCart, and for ordering from one.",
-};
+export const metadata = sitePagePreview(
+  "/terms",
+  "Terms of Service — PrimeCart",
+  "The terms for running a shop on PrimeCart, and for ordering from one."
+);
 
 /**
  * DRAFT. Needs review by someone qualified before it's relied on

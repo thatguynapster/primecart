@@ -13,6 +13,7 @@ import { getMerchantBySubdomain } from "@/lib/merchant/lookup";
 import { brandStyle } from "@/lib/storefront/brand";
 import { getBestSellingCategories } from "@/lib/storefront/bestsellers";
 import { listStorefrontCategories } from "@/lib/storefront/catalogue";
+import { shopPreview } from "@/lib/storefront/preview";
 import { CartSheet } from "@/components/store/cart-sheet";
 
 /**
@@ -24,6 +25,16 @@ import { CartSheet } from "@/components/store/cart-sheet";
  * Mobile-first throughout: the customer is on the phone the merchant sent the
  * link to.
  */
+/**
+ * The shop's own preview for every page under it, so none falls back to
+ * PrimeCart's card (src/app/opengraph-image.tsx). Pages may still set their own.
+ */
+export async function generateMetadata({ params }: LayoutProps<"/store/[subdomain]">) {
+  const { subdomain } = await params;
+  const merchant = await getMerchantBySubdomain(subdomain);
+  return merchant ? shopPreview(merchant) : { title: "Shop" };
+}
+
 export default async function StorefrontLayout({
   children,
   params,
