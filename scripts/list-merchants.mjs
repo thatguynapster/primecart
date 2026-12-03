@@ -18,6 +18,7 @@ try {
       id: true,
       createdAt: true,
       foundingDeal: { select: { endsAt: true } },
+      signupSource: { select: { source: true, campaign: true } },
       storefront: { select: { subdomain: true, businessName: true } },
     },
     orderBy: { createdAt: "asc" },
@@ -31,6 +32,10 @@ try {
     plan: m.foundingDeal
       ? `FOUNDING until ${m.foundingDeal.endsAt.toISOString().slice(0, 10)}`
       : "STANDARD",
+    // The campaign link they came in on (src/lib/signup-source.ts).
+    source: m.signupSource
+      ? [m.signupSource.source, m.signupSource.campaign].filter(Boolean).join(" / ")
+      : "—",
   }));
 
   console.table(rows);

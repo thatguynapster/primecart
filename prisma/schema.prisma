@@ -58,6 +58,12 @@ model Merchant {
   // copied into it by scripts/backfill-d18.mjs and no longer read.
   foundingDeal FoundingDeal?
 
+  // The channel that brought this merchant in: the utm_source and
+  // utm_campaign of the link they first landed on, saved once when they open
+  // their shop (src/lib/signup-source.ts). Null = no tagged link (direct,
+  // search, or before Dec 2026).
+  signupSource SignupSource?
+
   // D-18a — storefront checkout add-on. null/false = off: shoppers place
   // orders without paying and the merchant arranges payment on WhatsApp.
   storefrontPaymentsEnabled Boolean?
@@ -429,6 +435,13 @@ enum OrderStatus {
   // reservation lapses. Never selectable by a merchant — CANCELLED is the
   // merchant's deliberate cancellation.
   EXPIRED
+}
+
+type SignupSource {
+  source   String // e.g. dm, whatsapp_status, walkin
+  campaign String?
+  // When they opened their shop.
+  savedAt  DateTime
 }
 
 enum OrderSource {
