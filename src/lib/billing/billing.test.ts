@@ -18,8 +18,8 @@ import { reminderFor } from "./reminder-due.ts";
 import { GHANA_MOBILE_PREFIXES, ghanaNational, normalizeGhanaMobile, normalizeGhanaPhone, waMeLink } from "../phone.ts";
 
 const d = (iso: string) => new Date(iso);
-const none = { priceOverridePercent: null, priceOverrideEndsAt: null };
-const founding = { priceOverridePercent: 50, priceOverrideEndsAt: d("2027-11-18T00:00:00Z") };
+const none = { foundingDeal: null };
+const founding = { foundingDeal: { percent: 50, endsAt: d("2027-11-18T00:00:00Z") } };
 
 describe("parseInterval", () => {
   it("accepts the three intervals only", () => {

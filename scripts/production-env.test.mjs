@@ -59,7 +59,6 @@ describe("checkProductionEnv", () => {
       { BACKUP_R2_BUCKET: "images" },
       { NOTIFICATIONS_FROM_EMAIL: "PrimeCart <onboarding@resend.dev>" },
       { SUPPORT_EMAIL: "support" },
-      { FOUNDING_MERCHANT_IDS: "nope" },
       { RESEND_BASE_URL: "http://localhost" },
       { BACKUP_PREFIX: "x" },
       { CRON_SECRET: ` ${"a".repeat(43)}` },

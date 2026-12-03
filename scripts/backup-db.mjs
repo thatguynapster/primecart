@@ -70,7 +70,12 @@ async function writeLine(gzip, value) {
 async function dump(uri, outPath) {
   const client = new MongoClient(uri, {
     // Gentle on an M0: one connection, read from a secondary when possible.
+    // minPoolSize: 0 overrides any minPoolSize in the connection string, which
+    // the driver refuses when it's above maxPoolSize ("Connection pool minimum
+    // size must not be greater than maximum pool size"; first production
+    // deploy, 2026-12-03).
     maxPoolSize: 1,
+    minPoolSize: 0,
     readPreference: "secondaryPreferred",
   });
   await client.connect();
