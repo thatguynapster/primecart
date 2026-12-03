@@ -4,6 +4,11 @@ import { DashboardPreview } from "@/components/site/dashboard-preview";
 import { HashScroll } from "@/components/site/hash-scroll";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
+import {
+  FloatingWhatsApp,
+  SALES_CHAT_URL,
+  WhatsAppButton,
+} from "@/components/site/whatsapp-chat";
 
 /**
  * Marketing site — primecart.app root domain.
@@ -53,7 +58,8 @@ const FEATURES = [
 
 export default function LandingPage() {
   return (
-    <div className="flex min-h-dvh flex-col bg-[#F5F5F4] text-neutral-900">
+    // pb-24 on phones: room for the floating WhatsApp button below the footer.
+    <div className="flex min-h-dvh flex-col bg-[#F5F5F4] pb-24 text-neutral-900 sm:pb-0">
       <HashScroll />
       <SiteHeader />
 
@@ -105,13 +111,14 @@ export default function LandingPage() {
                 >
                   Start your free trial
                 </Link>
-                <a
-                  href="#features"
-                  className="w-full rounded-full border border-neutral-300 bg-white/60 px-6 py-3 text-center text-sm font-medium text-neutral-800 transition-colors hover:border-neutral-400 hover:bg-white sm:w-auto"
-                >
-                  See how it works
-                </a>
+                <WhatsAppButton className="w-full sm:w-auto" />
               </div>
+              <a
+                href="#features"
+                className="mt-5 inline-block text-[13.5px] font-medium text-neutral-600 underline decoration-neutral-300 underline-offset-4 hover:text-neutral-900"
+              >
+                See how it works
+              </a>
             </div>
 
             {/* Cropped at the fold on purpose — there is more product below. */}
@@ -262,6 +269,17 @@ export default function LandingPage() {
                     >
                       Start your free trial
                     </Link>
+                    <p className="mt-4 text-[13px] text-neutral-400">
+                      Questions first?{" "}
+                      <a
+                        href={SALES_CHAT_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-white underline decoration-white/30 underline-offset-4 hover:decoration-white"
+                      >
+                        Chat with us on WhatsApp
+                      </a>
+                    </p>
                   </div>
                 </div>
                 <p className="mt-8 border-t border-white/10 pt-5 text-[12.5px] leading-relaxed text-neutral-400">
@@ -299,6 +317,7 @@ export default function LandingPage() {
       </main>
 
       <SiteFooter />
+      <FloatingWhatsApp />
     </div>
   );
 }
