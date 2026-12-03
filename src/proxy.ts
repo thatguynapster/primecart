@@ -1,10 +1,16 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 import { BILLING_SEEN_COOKIE, BILLING_SEEN_SECONDS } from "@/lib/billing/seen-cookie";
 import { isOffline } from "@/lib/billing/status";
 import { getSubdomain } from "@/lib/domain";
 import { getMerchantBySubdomain } from "@/lib/merchant/lookup";
+import {
+  SIGNUP_SOURCE_COOKIE,
+  SIGNUP_SOURCE_MAX_AGE,
+  encodeSignupSource,
+  sourceFromQuery,
+} from "@/lib/signup-source";
 
 /**
  * Proxy — request routing for the multi-tenant app.
@@ -102,14 +108,14 @@ export default clerkMiddleware(async (auth, req) => {
   // Root domain — marketing site, auth, dashboard
   // -------------------------------------------------------------------------
   if (isPublicRoute(url.pathname)) {
-    return NextResponse.next();
+    return rememberSignupSource(req, NextResponse.next());
   }
 
   await auth.protect();
 
   // D-24: a lapsed merchant sees billing before the rest of the dashboard.
   // Pages can't set cookies, so it's recorded here.
-  const response = NextResponse.next();
+  const response = rememberSignupSource(req, NextResponse.next());
   if (url.pathname === "/dashboard/billing") {
     response.cookies.set(BILLING_SEEN_COOKIE, "1", {
       httpOnly: true,
@@ -127,6 +133,26 @@ export default clerkMiddleware(async (auth, req) => {
   signInUrl: "/sign-in",
   signUpUrl: "/sign-up",
 });
+
+/**
+ * A campaign link (`?utm_source=dm`) on the root domain: remember the channel
+ * until the visitor opens a shop (src/lib/signup-source.ts). First touch wins,
+ * so an existing cookie is kept.
+ */
+function rememberSignupSource(req: NextRequest, response: NextResponse): NextResponse {
+  if (req.cookies.has(SIGNUP_SOURCE_COOKIE)) return response;
+  const found = sourceFromQuery(req.nextUrl.searchParams);
+  if (found) {
+    response.cookies.set(SIGNUP_SOURCE_COOKIE, encodeSignupSource(found), {
+      httpOnly: true,
+      secure: req.nextUrl.protocol === "https:",
+      sameSite: "lax",
+      path: "/",
+      maxAge: SIGNUP_SOURCE_MAX_AGE,
+    });
+  }
+  return response;
+}
 
 export const config = {
   // Skip static assets and Next internals; run on everything else, including

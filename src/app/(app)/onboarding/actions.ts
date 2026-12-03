@@ -1,5 +1,6 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { TRIAL_DAYS, addDays } from "@/lib/billing/plans";
@@ -8,6 +9,7 @@ import { requireMerchant } from "@/lib/merchant/current";
 import { invalidateStorefront } from "@/lib/merchant/lookup";
 import { GHANA_WHATSAPP_ERROR, normalizeGhanaPhone } from "@/lib/phone";
 import { prisma } from "@/lib/prisma";
+import { SIGNUP_SOURCE_COOKIE, decodeSignupSource } from "@/lib/signup-source";
 import { checkSubdomainAvailable } from "@/lib/storefront/subdomain";
 
 export type OnboardingState = {
@@ -89,11 +91,18 @@ export async function completeOnboarding(
     }),
   };
 
+  // The campaign link they came in on, if any. Saved once, like the trial.
+  const cookieStore = await cookies();
+  const tagged = decodeSignupSource(cookieStore.get(SIGNUP_SOURCE_COOKIE)?.value);
+  const signupSource =
+    tagged && !merchant.signupSource ? { signupSource: { set: { ...tagged, savedAt: now } } } : {};
+
   try {
     await prisma.merchant.update({
       where: { id: merchant.id },
       data: {
         ...subscription,
+        ...signupSource,
         // "By opening your shop you agree to the Terms" (onboarding-form).
         termsVersion: TERMS_VERSION,
         termsAcceptedAt: now,
@@ -126,6 +135,7 @@ export async function completeOnboarding(
   // The proxy caches subdomain lookups for five minutes, including misses —
   // without this the new shop 404s for up to five minutes (task 3.11).
   invalidateStorefront(subdomain);
+  cookieStore.delete(SIGNUP_SOURCE_COOKIE);
 
   redirect("/dashboard");
 }
