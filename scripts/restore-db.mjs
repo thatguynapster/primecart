@@ -66,7 +66,9 @@ async function main() {
   }
 
   const { path, temporary } = await localCopy(source);
-  const client = new MongoClient(targetUri, { maxPoolSize: 2 });
+  // minPoolSize: 0, as in backup-db.mjs: a minPoolSize above 2 in the
+  // connection string would otherwise stop the restore before it connects.
+  const client = new MongoClient(targetUri, { maxPoolSize: 2, minPoolSize: 0 });
   await client.connect();
 
   try {

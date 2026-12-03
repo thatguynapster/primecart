@@ -181,11 +181,12 @@ const failNoCreds = run("scripts/backup-db.mjs", [], { DATABASE_URL: SRC, VERCEL
 check(failNoCreds.code !== 0, "production backup without R2 creds exits non-zero (blocks the deploy)");
 check(!failNoCreds.out.includes(SRC), "failure output doesn't print the connection string");
 
-const b = run("scripts/backup-db.mjs", ["--out", BACKUP], { DATABASE_URL: SRC });
+// A minPoolSize in the connection string, as production's has, must not stop it.
+const b = run("scripts/backup-db.mjs", ["--out", BACKUP], { DATABASE_URL: `${SRC}&minPoolSize=5` });
 console.log(b.out.trim());
 check(b.code === 0 && existsSync(BACKUP), "backup --out writes a file");
 
-const rs = run("scripts/restore-db.mjs", [BACKUP, DST], {});
+const rs = run("scripts/restore-db.mjs", [BACKUP, `${DST}&minPoolSize=5`], {});
 console.log(rs.out.trim());
 check(rs.code === 0, "restore into empty db succeeds");
 
