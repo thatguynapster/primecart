@@ -66,6 +66,7 @@ export default function PrivacyPage() {
         <li><strong>Server logs:</strong> our hosting provider records requests, such as IP address, browser type and the page asked for, to run and protect the service.</li>
         <li><strong>In your browser:</strong> your cart is kept on your own device until you order or clear it.</li>
         <li><strong>Cookies:</strong> those needed for merchants to sign in, stay secure and use the dashboard. If you reach our site through one of our campaign links (for example, from a WhatsApp status), we also keep a cookie naming that link for up to 30 days, and save it on your account if you open a shop, so we know which posts bring merchants in. It holds no personal details. We don&rsquo;t use advertising cookies.</li>
+        <li><strong>On our home page only:</strong> Microsoft Clarity and Contentsquare record how visitors use the page, such as clicks, scrolling, and the device and browser, using their own cookies, so we can make the page clearer. They don&rsquo;t run on the dashboard or on any shop.</li>
       </ul>
 
       <h2>6. Why we use it</h2>
@@ -89,6 +90,7 @@ export default function PrivacyPage() {
         <li><strong>GitHub</strong>: runs our daily backup. The backup itself isn&rsquo;t stored there.</li>
         <li><strong>Resend</strong>: sending emails.</li>
         <li><strong>Vercel</strong>: hosting.</li>
+        <li><strong>Microsoft Clarity</strong> and <strong>Contentsquare</strong>: how visitors use our home page (section 5).</li>
       </ul>
       <p>
         WhatsApp buttons open WhatsApp with a message already written. If you send it, WhatsApp&rsquo;s own privacy policy applies. We may also share data where the law requires it, or to protect people from harm or fraud.

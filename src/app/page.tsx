@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { DashboardPreview } from "@/components/site/dashboard-preview";
 import { HashScroll } from "@/components/site/hash-scroll";
+import { SiteAnalytics } from "@/components/site/site-analytics";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 
@@ -56,6 +57,7 @@ export default function LandingPage() {
     <div className="flex min-h-dvh flex-col bg-[#F5F5F4] text-neutral-900">
       <HashScroll />
       <SiteHeader />
+      <SiteAnalytics />
 
       <main className="flex-1">
         {/* ---------------------------------------------------------------- */}
