@@ -9,7 +9,7 @@ import {
 import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
 import { formatGhs, formatRelativeDate } from "@/lib/format";
 import { listOrders, type SavedView } from "@/lib/dashboard/queries";
-import { requireMerchant } from "@/lib/merchant/current";
+import { requireDashboardMerchant } from "@/lib/billing/gate";
 
 export const metadata = { title: "Orders — PrimeCart" };
 
@@ -23,6 +23,19 @@ const VIEWS: { key: SavedView; label: string }[] = [
 ];
 
 const PAGE_SIZE = 25;
+
+/** D-18: a checkout-off storefront order nobody has confirmed yet. */
+function isAwaitingConfirmation(order: {
+  status: string;
+  paymentStatus: string;
+  stockReserved: boolean | null;
+}): boolean {
+  return (
+    order.status === "PENDING" &&
+    order.paymentStatus === "UNPAID" &&
+    order.stockReserved === false
+  );
+}
 
 /** Status pill colours come from the handoff's status table. */
 function statusPill(status: string, paymentStatus: string): string {
@@ -52,7 +65,7 @@ function titleCase(value: string): string {
 export default async function OrdersPage({
   searchParams,
 }: PageProps<"/dashboard/orders">) {
-  const merchant = await requireMerchant();
+  const merchant = await requireDashboardMerchant({ ordersPage: true });
   const storefront = merchant.storefront!;
   const params = await searchParams;
 
@@ -75,7 +88,7 @@ export default async function OrdersPage({
         shopLabel={`${storefront.subdomain}.${getRootDomain()}`}
       />
 
-      <div className="flex flex-col gap-3 px-6 pt-5 pb-10">
+      <div className="flex flex-col gap-3 px-4 pt-5 pb-10 sm:px-6">
         <div className="flex flex-wrap items-center gap-1.5">
           {VIEWS.map((item) => {
             const active = item.key === view;
@@ -119,7 +132,7 @@ export default async function OrdersPage({
           />
         ) : (
           <Card className="overflow-hidden">
-            <div className="max-h-140 overflow-auto">
+            <div className="overflow-auto md:max-h-140">
               <table className="w-full border-collapse text-sm">
                 <thead>
                   <tr>
@@ -134,9 +147,9 @@ export default async function OrdersPage({
                     ].map((heading, index) => (
                       <th
                         key={heading}
-                        className={`sticky top-0 z-10 bg-nk-neutral-900 px-4 py-2.25 text-xs font-medium tracking-widest text-nk-neutral-400 uppercase ${
+                        className={`sticky top-0 z-10 bg-nk-neutral-900 px-3 py-2.25 md:px-4 text-xs font-medium tracking-widest text-nk-neutral-400 uppercase ${
                           index >= 5 ? "text-right" : "text-left"
-                        }`}
+                        } ${[1, 2, 4, 6].includes(index) ? "hidden md:table-cell" : ""}`}
                       >
                         {heading}
                       </th>
@@ -149,7 +162,7 @@ export default async function OrdersPage({
                       key={order.id}
                       className="relative border-t border-nk-neutral-800 transition-colors hover:bg-nk-neutral-800/35"
                     >
-                      <td className="px-4 py-2.75 font-medium text-nk-accent-300">
+                      <td className="px-3 py-2.75 md:px-4 font-medium text-nk-accent-300">
                         {/* `after:absolute after:inset-0` stretches the hit
                             target over the whole row, not just this cell —
                             a table row can't be a Link itself. */}
@@ -159,22 +172,34 @@ export default async function OrdersPage({
                         >
                           {order.orderNumber}
                         </Link>
-                      </td>
-                      <td className="px-4 py-2.75 text-nk-neutral-200">
-                        {order.customer}
-                      </td>
-                      <td className="px-4 py-2.75 text-nk-neutral-500">
-                        {titleCase(order.channel)}
-                      </td>
-                      <td className="px-4 py-2.75">
-                        <span
-                          className={`inline-flex rounded-sm border px-2.5 py-0.5 text-xs ${statusPill(order.status, order.paymentStatus)}`}
-                        >
-                          {statusLabel(order.status, order.paymentStatus)}
+                        <span className="block text-xs font-normal text-nk-neutral-400 md:hidden">
+                          {order.customer} · {formatRelativeDate(order.createdAt)}
                         </span>
                       </td>
+                      <td className="hidden px-3 py-2.75 md:px-4 text-nk-neutral-200 md:table-cell">
+                        {order.customer}
+                      </td>
+                      <td className="hidden px-3 py-2.75 md:px-4 text-nk-neutral-500 md:table-cell">
+                        {titleCase(order.channel)}
+                      </td>
+                      <td className="px-3 py-2.75 md:px-4">
+                        {isAwaitingConfirmation(order) ? (
+                          <span
+                            className="inline-flex rounded-sm border border-nk-accent-700 bg-nk-accent-900 px-2.5 py-0.5 text-xs text-nk-accent-200"
+                            title="Message the buyer to confirm and arrange payment"
+                          >
+                            New — confirm
+                          </span>
+                        ) : (
+                          <span
+                            className={`inline-flex rounded-sm border px-2.5 py-0.5 text-xs ${statusPill(order.status, order.paymentStatus)}`}
+                          >
+                            {statusLabel(order.status, order.paymentStatus)}
+                          </span>
+                        )}
+                      </td>
                       <td
-                        className={`px-4 py-2.75 ${
+                        className={`hidden px-3 py-2.75 md:px-4 md:table-cell ${
                           order.paymentStatus === "PAID"
                             ? "text-nk-neutral-300"
                             : "text-nk-accent-300"
@@ -182,11 +207,11 @@ export default async function OrdersPage({
                       >
                         {titleCase(order.paymentStatus)}
                       </td>
-                      <td className="px-4 py-2.75 text-right font-medium">
+                      <td className="px-3 py-2.75 md:px-4 text-right font-medium">
                         {formatGhs(order.total)}
                       </td>
                       <td
-                        className="px-4 py-2.75 text-right text-nk-neutral-600"
+                        className="hidden px-3 py-2.75 md:px-4 text-right text-nk-neutral-600 md:table-cell"
                         title={new Date(order.createdAt).toLocaleString("en-GH")}
                       >
                         {formatRelativeDate(order.createdAt)}

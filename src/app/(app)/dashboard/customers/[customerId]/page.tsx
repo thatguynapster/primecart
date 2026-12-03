@@ -6,7 +6,7 @@ import { Avatar, Card, EmptyState, initialsOf } from "@/components/dashboard/noc
 import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
 import { formatGhs, formatRelativeDate } from "@/lib/format";
 import { getCustomer, getCustomerOrders } from "@/lib/customers/queries";
-import { requireMerchant } from "@/lib/merchant/current";
+import { requireDashboardMerchant } from "@/lib/billing/gate";
 
 export const metadata = { title: "Customer — PrimeCart" };
 
@@ -17,7 +17,7 @@ function titleCase(value: string): string {
 export default async function CustomerDetailPage({
   params,
 }: PageProps<"/dashboard/customers/[customerId]">) {
-  const merchant = await requireMerchant();
+  const merchant = await requireDashboardMerchant();
   const storefront = merchant.storefront!;
   const { customerId } = await params;
 
@@ -26,7 +26,7 @@ export default async function CustomerDetailPage({
 
   const orders = await getCustomerOrders(merchant.id, customerId);
   const paidOrders = orders.filter((order) => order.paymentStatus === "PAID");
-  const totalSpent = paidOrders.reduce((sum, order) => sum + order.total, 0);
+  const totalSpent = paidOrders.reduce((sum, order) => sum + order.total - (order.deliveryFee ?? 0), 0);
   const lastOrder = orders[0] ?? null;
 
   return (
@@ -38,7 +38,7 @@ export default async function CustomerDetailPage({
         shopLabel={`${storefront.subdomain}.${getRootDomain()}`}
       />
 
-      <main className="mx-auto max-w-2xl px-5 py-10 sm:px-8 sm:py-14">
+      <main className="mx-auto w-full max-w-2xl px-5 py-10 sm:px-8 sm:py-14">
       <Link
         href="/dashboard/customers"
         className="text-sm text-nk-neutral-500 hover:text-nk-text"
@@ -56,7 +56,7 @@ export default async function CustomerDetailPage({
         {!customer.phone && !customer.email && <span>No contact info recorded</span>}
       </div>
 
-      <div className="mt-8 grid grid-cols-3 gap-4">
+      <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
         <Card className="p-4">
           <p className="text-xs text-nk-neutral-500">Orders</p>
           <p className="mt-1 text-xl font-medium tabular-nums">{orders.length}</p>
@@ -94,7 +94,7 @@ export default async function CustomerDetailPage({
                     key={heading}
                     className={`bg-nk-neutral-900 px-4 py-2.25 text-xs font-medium tracking-widest text-nk-neutral-400 uppercase ${
                       index >= 3 ? "text-right" : "text-left"
-                    }`}
+                    } ${index === 2 || index === 4 ? "hidden sm:table-cell" : ""}`}
                   >
                     {heading}
                   </th>
@@ -117,7 +117,7 @@ export default async function CustomerDetailPage({
                   </td>
                   <td className="px-4 py-2.75 text-nk-neutral-300">{titleCase(order.status)}</td>
                   <td
-                    className={`px-4 py-2.75 ${
+                    className={`hidden px-4 py-2.75 sm:table-cell ${
                       order.paymentStatus === "PAID" ? "text-nk-neutral-300" : "text-nk-accent-300"
                     }`}
                   >
@@ -125,7 +125,7 @@ export default async function CustomerDetailPage({
                   </td>
                   <td className="px-4 py-2.75 text-right font-medium">{formatGhs(order.total)}</td>
                   <td
-                    className="px-4 py-2.75 text-right text-nk-neutral-600"
+                    className="hidden px-4 py-2.75 text-right text-nk-neutral-600 sm:table-cell"
                     title={new Date(order.createdAt).toLocaleString("en-GH")}
                   >
                     {formatRelativeDate(order.createdAt)}

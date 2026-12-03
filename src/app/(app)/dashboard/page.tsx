@@ -17,8 +17,13 @@ import {
   getOverviewKpis,
   getSalesSeries,
 } from "@/lib/dashboard/queries";
-import { requireMerchant } from "@/lib/merchant/current";
+import { requireDashboardMerchant } from "@/lib/billing/gate";
+import { isLapsed } from "@/lib/billing/state";
+import { checklistSteps, nextStep, showChecklist } from "@/lib/onboarding/checklist";
+import { prisma } from "@/lib/prisma";
 import { listLowStockVariants } from "@/lib/products/queries";
+
+import { SetupChecklist } from "./setup-checklist";
 
 export const metadata = { title: "Overview — PrimeCart" };
 
@@ -29,16 +34,44 @@ function greeting(): string {
   return "Good evening";
 }
 
+/** The first-day checklist, or null once it's finished or hidden. */
+async function loadChecklist(merchant: Awaited<ReturnType<typeof requireDashboardMerchant>>) {
+  if (merchant.setupHiddenAt) return null;
+
+  const active = { merchantId: merchant.id, isActive: true };
+  const [products, photographed, newest] = await Promise.all([
+    prisma.product.count({ where: active }),
+    prisma.product.count({ where: { ...active, images: { isEmpty: false } } }),
+    prisma.product.findFirst({
+      where: active,
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    }),
+  ]);
+
+  const steps = checklistSteps({
+    products,
+    hasPhoto: photographed > 0,
+    whatsappNumber: merchant.storefront?.whatsappNumber ?? null,
+    deliveryOptions: merchant.deliveryOptions.length,
+    shopSharedAt: merchant.shopSharedAt,
+  });
+  const current = nextStep(steps);
+  if (!current || !showChecklist(steps, merchant, isLapsed(merchant))) return null;
+  return { steps, current, firstProductId: newest?.id ?? null };
+}
+
 export default async function OverviewPage() {
-  const merchant = await requireMerchant();
+  const merchant = await requireDashboardMerchant();
   const storefront = merchant.storefront!;
 
-  const [kpis, series, best, lowStock, feed] = await Promise.all([
+  const [kpis, series, best, lowStock, feed, checklist] = await Promise.all([
     getOverviewKpis(merchant.id),
     getSalesSeries(merchant.id),
     getBestSellers(merchant.id),
     listLowStockVariants(merchant.id),
     getLiveFeed(merchant.id),
+    loadChecklist(merchant),
   ]);
 
   const firstName = merchant.name.split(/\s+/)[0];
@@ -55,9 +88,14 @@ export default async function OverviewPage() {
     },
     {
       label: "Orders",
-      value: String(kpis.orders),
-      delta: "Last 30 days",
-      attention: false,
+      value: String(kpis.openOrders),
+      delta:
+        kpis.newOrders > 0
+          ? `${kpis.newOrders} new to confirm`
+          : kpis.openOrders > 0
+            ? "Not yet delivered"
+            : "Nothing waiting",
+      attention: kpis.newOrders > 0,
     },
     {
       label: "Average order",
@@ -85,13 +123,21 @@ export default async function OverviewPage() {
         shopLabel={`${storefront.subdomain}.${getRootDomain()}`}
       />
 
-      <div className="flex flex-col gap-4 px-6 pt-5 pb-10">
+      <div className="flex flex-col gap-4 px-4 pt-5 pb-10 sm:px-6">
+        {checklist && (
+          <SetupChecklist
+            {...checklist}
+            shopUrl={getStorefrontOrigin(storefront.subdomain)}
+            shopName={storefront.businessName}
+          />
+        )}
+
         {/* KPI row */}
-        <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
           {cards.map((card) => (
             <Card key={card.label} className="flex flex-col gap-1.5 px-4 py-3.5">
               <Kicker className="text-nk-neutral-500">{card.label}</Kicker>
-              <span className="text-2xl leading-none font-medium tracking-tight">
+              <span className="text-lg leading-none font-medium tracking-tight wrap-anywhere sm:text-2xl">
                 {card.value}
               </span>
               <span
@@ -104,7 +150,7 @@ export default async function OverviewPage() {
         </div>
 
         {/* Chart + live feed */}
-        <div className="grid items-start gap-3.5 lg:grid-cols-[1.6fr_1fr]">
+        <div className="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-[1.6fr_1fr]">
           <Card className="px-5 py-4.5">
             <div className="mb-4.5 flex items-baseline justify-between">
               <CardHeading>Sales, last 14 days</CardHeading>
@@ -113,7 +159,7 @@ export default async function OverviewPage() {
               </span>
             </div>
 
-            <div className="flex h-50 items-end gap-2">
+            <div className="flex h-50 items-end gap-1 sm:gap-2">
               {series.map((day, index) => (
                 <div
                   key={index}
@@ -173,7 +219,7 @@ export default async function OverviewPage() {
         </div>
 
         {/* Best sellers + low stock */}
-        <div className="grid gap-3.5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
           <Card className="px-5 py-4.5">
             <div className="mb-3">
               <CardHeading>Best sellers</CardHeading>
@@ -186,7 +232,7 @@ export default async function OverviewPage() {
             ) : (
               best.map((item) => (
                 <div key={item.name} className="flex items-center gap-3 py-1.75">
-                  <span className="w-37.5 truncate text-sm text-nk-neutral-300">
+                  <span className="w-28 flex-none truncate sm:w-37.5 text-sm text-nk-neutral-300">
                     {item.name}
                   </span>
                   <Bar value={item.sold / bestMax} />

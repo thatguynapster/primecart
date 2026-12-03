@@ -1,6 +1,8 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
+import { BILLING_SEEN_COOKIE, BILLING_SEEN_SECONDS } from "@/lib/billing/seen-cookie";
+import { isOffline } from "@/lib/billing/status";
 import { getSubdomain } from "@/lib/domain";
 import { getMerchantBySubdomain } from "@/lib/merchant/lookup";
 
@@ -30,7 +32,7 @@ import { getMerchantBySubdomain } from "@/lib/merchant/lookup";
  * page, route handler and Server Action that touches merchant data must
  * re-derive the merchant from the session and authorize independently.
  */
-const PUBLIC_EXACT = new Set(["/", "/store-unavailable"]);
+const PUBLIC_EXACT = new Set(["/", "/store-unavailable", "/privacy", "/terms"]);
 const PUBLIC_PREFIXES = [
   "/sign-in",
   "/sign-up",
@@ -81,8 +83,10 @@ export default clerkMiddleware(async (auth, req) => {
     requestHeaders.set("x-merchant-id", merchant.id);
     requestHeaders.set("x-merchant-slug", merchant.subdomain);
 
-    // Subscription lapsed — the store exists but is switched off.
-    if (!merchant.isActive) {
+    // Switched off, or lapsed for long enough (D-25). When lapsed, buyers keep
+    // their order pages, which is how they reach the shop about an order.
+    const isOrderPage = url.pathname.startsWith("/orders/");
+    if (!merchant.isActive || (isOffline(merchant, new Date()) && !isOrderPage)) {
       return NextResponse.rewrite(new URL("/store-unavailable", req.url), {
         request: { headers: requestHeaders },
       });
@@ -103,7 +107,19 @@ export default clerkMiddleware(async (auth, req) => {
 
   await auth.protect();
 
-  return NextResponse.next();
+  // D-24: a lapsed merchant sees billing before the rest of the dashboard.
+  // Pages can't set cookies, so it's recorded here.
+  const response = NextResponse.next();
+  if (url.pathname === "/dashboard/billing") {
+    response.cookies.set(BILLING_SEEN_COOKIE, "1", {
+      httpOnly: true,
+      secure: url.protocol === "https:",
+      sameSite: "lax",
+      path: "/dashboard",
+      maxAge: BILLING_SEEN_SECONDS,
+    });
+  }
+  return response;
 }, {
   // Send unauthenticated users to this app's sign-in screens. Without these,
   // auth.protect() redirects to Clerk's hosted accounts.dev pages — the

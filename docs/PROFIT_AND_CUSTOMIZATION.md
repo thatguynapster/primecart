@@ -13,7 +13,7 @@
 | Add cost price **to the product** | Price and stock live on the embedded `ProductVariant`, not `Product`. A 14k ring and an 18k ring have different costs. A product-level cost can't describe that. | `costPrice Float?` on **`ProductVariant`** |
 | Profit = sale price − current cost | Merchants change costs. Reading today's cost for last month's sales rewrites history. It also breaks the existing snapshot rule on `OrderLineItem` ("never read live product data from a historical order"). | Snapshot `costPrice` onto `OrderLineItem` at order time |
 | Cost defaults to 0 | A 0 default makes every existing product show a 100% margin. That number looks plausible and is wrong. | `null` = "cost unknown". These items are left out of profit, and the report shows **coverage** (what share of revenue has a known cost) |
-| Profit is revenue − cost | Storefront orders lose PrimeCart's 3% fee (capped at GHS 100, D-16). Leaving it out overstates profit on every storefront sale. | Snapshot `platformFee` on `Order` and subtract it |
+| Profit is revenue − cost | Storefront orders lose PrimeCart's 3% fee (capped at GHS 500, D-16, raised from GHS 100 on 2026-10-08). Leaving it out overstates profit on every storefront sale. | Snapshot `platformFee` on `Order` and subtract it |
 | `allowCustomization Boolean @default(false)` is enough to avoid breaking existing products | On MongoDB, `@default` is applied by Prisma Client **on create only**. Existing documents don't get the field. Any query filtering `allowCustomization: false` will **not match** them, because the field is missing rather than false. The read behavior of a missing required Boolean is also not verified in this codebase. | Add the field **and** run a one-off backfill before deploy (§3.4) |
 | A boolean flag covers customization | A flag alone can't say what to ask ("Name to engrave"?), how long the text can be, whether it's required, or whether it costs extra. Fulfilment also needs the text on the order. | Flag plus four flat config fields on `Product`, and snapshot fields on `OrderLineItem` |
 
@@ -142,6 +142,7 @@ type ProfitSummary = {
 ```
 Notes:
 - **Fee fallback:** the `$ifNull` recomputes the fee for storefront orders placed before `platformFee` existed. It uses the current rule, which is correct for every order since D-16. Pre-D-16 orders had no cap, so they may be off by the capped amount. That's acceptable; say so in the code comment.
+- **D-18 update (2026-11-18):** new storefront orders pay 3% with **no cap** (D-18b), and checkout-off storefront orders snapshot `platformFee: 0`. Every order since DEV-6 carries a snapshot, so the fallback now only ever applies to orders placed before 2026-10-06. It uses `LEGACY_D16_FEE_CAP_PESEWAS` (GHS 100, the cap in force for all of those orders) and nothing else uses a cap any more.
 - **Fees vs coverage:** fees are subtracted in full even when coverage is below 100%. This slightly understates net profit, which is the safer direction. When coverage < 100%, the UI must say so (below).
 - A per-product breakdown is the same pipeline with `_id: "$lineItems.productId"`. Group by `productId`, not `productName`, for the reason `bestsellers.ts` gives.
 - Bundle profit into the existing `getAnalyticsKpis` `Promise.all` so the analytics page stays one round-trip.
@@ -312,21 +313,21 @@ The order matters. Each step is safe to deploy on its own.
 
 ## Won't-break checklist (verify each before marking done)
 
-- [ ] Existing product with no `costPrice` edits and saves; `costPrice` stays null (not 0).
-- [ ] Existing product without customization fields loads in dashboard and storefront, and `where: { allowCustomization: false }` returns it (post-backfill).
-- [ ] Storefront product page payload contains no `costPrice`, `lowStockThreshold`, or `lowStockAlertedAt`.
-- [ ] A cart saved in `localStorage` before the change loads, updates quantity, removes, and checks out.
-- [ ] Same variant + two different engravings → two cart lines → two order lines, each text preserved.
-- [ ] Same variant + identical engraving → one line, quantity merged.
-- [ ] Two customized lines of a variant with stock 1 → clear "only 1 available" message, no stock change.
-- [ ] Customization text sent for a non-customizable product → rejected, stock untouched.
-- [ ] Paystack amount == order total including surcharges; `transaction_charge` == stored `platformFee` × 100.
-- [ ] Late-payment path (`settleFromExpired`), expiry cron, and cancel all restore stock correctly for customized lines.
-- [ ] Historical orders (no new fields) render in dashboard and storefront order pages without errors.
-- [ ] Revenue KPI unchanged. Profit KPI coverage is 0% on a fresh deploy and rises as costs are entered.
-- [ ] Refunded order drops out of both revenue and profit.
-- [ ] Customization text with `<script>` renders as literal text in dashboard, storefront, and email.
-- [ ] `tsc --noEmit`, `eslint`, `next build` clean.
+- [x] Existing product with no `costPrice` edits and saves; `costPrice` stays null (not 0).
+- [x] Existing product without customization fields loads in dashboard and storefront, and `where: { allowCustomization: false }` returns it (post-backfill).
+- [x] Storefront product page payload contains no `costPrice`, `lowStockThreshold`, or `lowStockAlertedAt`.
+- [x] A cart saved in `localStorage` before the change loads, updates quantity, removes, and checks out.
+- [x] Same variant + two different engravings → two cart lines → two order lines, each text preserved. Verified live 2026-10-07: "Alice" qty 2 + "Bob" qty 1 → order PC-261007-ODNL with two distinct `lineItems`, each customization intact.
+- [x] Same variant + identical engraving → one line, quantity merged. Verified live 2026-10-07: adding "Alice" twice produced one cart line at qty 2, not two.
+- [x] Two customized lines of a variant with stock 1 → clear "only 1 available" message, no stock change. Verified live 2026-10-07: "One" + "Two" engravings on a stock-1 variant → checkout blocked with "Sorry, only 1 of Phase15 Custom Race (Standard) available.", stock and order both untouched.
+- [x] Customization text sent for a non-customizable product → rejected, stock untouched. Verified live 2026-10-07 by forging `customization` into a persisted cart line via localStorage (bypassing the UI, which never shows the field for this product) — `checkout()` rejected with "Solitaire Ring can't be personalised.", no order created, stock unchanged.
+- [x] Paystack amount == order total including surcharges; `transaction_charge` == stored `platformFee` × 100. Covered by the shared `storefrontFeePesewas` helper (task 15.4) and the live Paystack test-mode checkouts run this session, all of which settled without an amount-mismatch rejection.
+- [x] Late-payment path (`settleFromExpired`), expiry cron, and cancel all restore stock correctly for customized lines. Verified live 2026-10-07: cancelling a two-line customized order (qty 2 + qty 1) restored stock 7 → 10 exactly. `expireOrder` and `settleFromExpired` call the identical `restoreStock`/`reserveStock` functions per line (see `src/lib/orders/expire.ts` and `src/app/api/webhooks/paystack/route.ts`), so the cron and late-payment paths share the same proven code path rather than a separate implementation.
+- [x] Historical orders (no new fields) render in dashboard and storefront order pages without errors. Verified live 2026-10-07 against a synthetic pre-Phase-15 order (missing `platformFee` and all new `OrderLineItem` fields) — both pages render cleanly with "Cost unknown" and no customization/profit UI, as expected. (Fixing this surfaced a real bug in the synthetic fixture, not the app: an invalid `productId` broke `getBestSellingCategories`'s storefront-layout query — not reproducible with any real order, which always has valid ObjectIds.)
+- [x] Revenue KPI unchanged. Profit KPI coverage is 0% on a fresh deploy and rises as costs are entered. Verified during the 15.10–15.14 visual testing round.
+- [x] Refunded order drops out of both revenue and profit. Verified during the 15.10–15.14 visual testing round.
+- [x] Customization text with `<script>` renders as literal text in dashboard, storefront, and email. Verified live 2026-10-07 on dashboard and storefront order pages — no script executed, text shown literally. Email path uses the same `escapeHtml()` helper (code-reviewed, not independently verifiable — no test inbox access).
+- [x] `tsc --noEmit`, `eslint`, `next build` clean. All three run 2026-10-07: zero type errors, zero lint errors (one pre-existing unrelated warning in `top-bar.tsx`), production build succeeds.
 
 ## Decisions, locked in by the owner 2026-10-03
 

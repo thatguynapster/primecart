@@ -1,18 +1,23 @@
 "use client";
 
-import { useActionState, useId, useState } from "react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { Field, FormError, inputClass } from "@/components/dashboard/fields";
 import { ImagePicker } from "@/components/dashboard/image-picker";
+import { GhanaPhoneInput } from "@/components/phone-input";
+import { MAX_RETURNS_POLICY } from "@/lib/merchant/returns-policy";
 import type { PaystackBank, PaystackSubaccountDetails } from "@/lib/paystack";
 import {
+  disableStorefrontPayments,
+  enableStorefrontPayments,
   removeBannerImage,
   removeHeroImage,
   removeLogo,
   updateBanner,
   updateHero,
   updatePayoutDetails,
+  updateReturnsPolicy,
   updateShopDetails,
   updateSocials,
   uploadBannerImage,
@@ -169,6 +174,7 @@ export function LogoForm({
           // Remounting after a save clears the picked file and its preview.
           key={state.savedAt ?? 0}
           action={formAction}
+          onReset={(event) => event.preventDefault()}
           className="mt-5 space-y-4"
         >
           <FormError message={state.error} />
@@ -296,6 +302,7 @@ function HeroBannerForm({
           <form
             key={imageState.savedAt ?? 0}
             action={imageFormAction}
+            onReset={(event) => event.preventDefault()}
             className="mt-4 space-y-4"
           >
             <FormError message={imageState.error} />
@@ -386,6 +393,230 @@ export function BannerForm({
 
 // ---------------------------------------------------------------------------
 
+/** Bank / MoMo select + account number, shared by payout setup and the checkout switch. */
+function PayoutFields({
+  banks,
+  bankLabel,
+  fieldErrors,
+}: {
+  banks: PaystackBank[];
+  bankLabel: string;
+  fieldErrors: Record<string, string>;
+}) {
+  const ids = { bankCode: useId(), accountNumber: useId() };
+  const bankOptions = banks.filter((b) => b.type !== "mobile_money");
+  const momoOptions = banks.filter((b) => b.type === "mobile_money");
+
+  // A MoMo account number is a phone number, so it gets the phone field.
+  const select = useRef<HTMLSelectElement>(null);
+  const [bankCode, setBankCode] = useState("");
+  const isMomo = momoOptions.some((b) => b.code === bankCode);
+  useEffect(() => {
+    // React resets the form after the action runs, and the select with it.
+    const form = select.current?.form;
+    if (!form) return;
+    const cleared = () => setBankCode("");
+    form.addEventListener("reset", cleared);
+    return () => form.removeEventListener("reset", cleared);
+  }, []);
+
+  return (
+    <>
+      <Field label={bankLabel} htmlFor={ids.bankCode} error={fieldErrors.bankCode}>
+        <select
+          ref={select}
+          id={ids.bankCode}
+          name="bankCode"
+          defaultValue=""
+          onChange={(event) => setBankCode(event.currentTarget.value)}
+          className={inputClass}
+        >
+          <option value="" disabled>
+            {banks.length === 0 ? "Couldn't load banks — refresh to try again" : "Choose one"}
+          </option>
+          {momoOptions.length > 0 && (
+            <optgroup label="Mobile money">
+              {momoOptions.map((bank) => (
+                <option key={bank.code} value={bank.code}>
+                  {bank.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {bankOptions.length > 0 && (
+            <optgroup label="Banks">
+              {bankOptions.map((bank) => (
+                <option key={bank.code} value={bank.code}>
+                  {bank.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </Field>
+
+      <Field
+        label={!bankCode ? "Account or mobile money number" : isMomo ? "Mobile money number" : "Account number"}
+        htmlFor={ids.accountNumber}
+        error={isMomo ? undefined : fieldErrors.accountNumber}
+      >
+        {isMomo ? (
+          <GhanaPhoneInput
+            id={ids.accountNumber}
+            name="accountNumber"
+            mobile
+            required
+            requiredMessage="Enter your mobile money number."
+            className={`${inputClass} aria-invalid:border-nk-accent-300`}
+            error={fieldErrors.accountNumber}
+            errorClassName="mt-1.5 text-xs text-nk-accent-300"
+          />
+        ) : (
+          <input
+            id={ids.accountNumber}
+            name="accountNumber"
+            inputMode="numeric"
+            placeholder={bankCode ? "Account number" : "0244000000"}
+            autoComplete="off"
+            className={inputClass}
+          />
+        )}
+      </Field>
+    </>
+  );
+}
+
+/**
+ * D-18a/d — "Take payments on your storefront". Off by default. Switching on
+ * with a payout account already on file is one click; without one, the
+ * payout fields open in the same card and checkout is enabled only once
+ * Paystack accepts them. Switching off is immediate. Neither touches
+ * existing orders.
+ */
+export function CheckoutAddonForm({
+  enabled,
+  hasSubaccount,
+  banks,
+}: {
+  enabled: boolean;
+  hasSubaccount: boolean;
+  banks: PaystackBank[];
+}) {
+  const [state, formAction] = useActionState<SettingsState, FormData>(
+    enableStorefrontPayments,
+    {}
+  );
+  const [settingUp, setSettingUp] = useState(false);
+  const [disabling, setDisabling] = useState(false);
+  const [disableError, setDisableError] = useState<string | null>(null);
+  const fieldErrors = state.fieldErrors ?? {};
+  const needsPayout = !hasSubaccount;
+
+  return (
+    <section className="rounded-md border border-nk-neutral-800 bg-nk-surface p-6 sm:p-8">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-base font-medium tracking-tight">
+          Take payments on your storefront
+        </h2>
+        <span
+          className={`rounded-sm border px-2 py-0.5 text-xs ${
+            enabled
+              ? "border-nk-accent-700 text-nk-accent-300"
+              : "border-nk-neutral-800 text-nk-neutral-500"
+          }`}
+        >
+          {enabled ? "On" : "Off"}
+        </span>
+      </div>
+      <p className="mt-2 text-sm leading-relaxed text-nk-neutral-400">
+        Shoppers pay online by MoMo or card and you&rsquo;re paid the next
+        working day. PrimeCart keeps 3% of each payment, delivery
+        included, and that covers all payment fees. Stock is held for 24 hours while a shopper pays.
+      </p>
+      <p className="mt-2 text-sm text-nk-neutral-500">
+        For example, on a GHS 200 order the shopper pays GHS 200.00, PrimeCart
+        keeps GHS 6.00 and you receive{" "}
+        <span className="text-nk-neutral-300">GHS 194.00</span>.
+      </p>
+      {!enabled && (
+        <p className="mt-2 text-sm leading-relaxed text-nk-neutral-500">
+          While this is off, shoppers still place orders. You get an email
+          with their WhatsApp number to confirm the order and arrange payment,
+          and stock is taken when you confirm it.
+        </p>
+      )}
+
+      {enabled ? (
+        <div className="mt-5 flex flex-wrap items-center gap-4">
+          <button
+            type="button"
+            disabled={disabling}
+            onClick={async () => {
+              setDisabling(true);
+              setDisableError(null);
+              try {
+                const result = await disableStorefrontPayments();
+                if (result.error) setDisableError(result.error);
+              } catch {
+                setDisableError("Could not switch it off. Try again.");
+              } finally {
+                setDisabling(false);
+              }
+            }}
+            className="rounded-md border border-nk-neutral-800 px-5 py-2.5 text-sm font-medium text-nk-text transition-colors hover:bg-nk-text/7 disabled:opacity-45"
+          >
+            {disabling ? "Switching off…" : "Switch off"}
+          </button>
+          <p className="text-sm text-nk-neutral-500">
+            Orders already placed aren&rsquo;t affected.
+          </p>
+          <FormError message={disableError ?? undefined} />
+        </div>
+      ) : needsPayout && !settingUp ? (
+        <div className="mt-5">
+          <button
+            type="button"
+            onClick={() => setSettingUp(true)}
+            className="rounded-md border border-nk-accent bg-transparent px-5 py-2.5 text-sm font-medium text-nk-accent transition-colors hover:bg-nk-accent/12"
+          >
+            Switch on
+          </button>
+        </div>
+      ) : (
+        <form action={formAction} className="mt-5 space-y-5">
+          <FormError message={state.error} />
+
+          {needsPayout && (
+            <>
+              <p className="text-sm text-nk-text">
+                Where should we send your money?
+              </p>
+              <PayoutFields
+                banks={banks}
+                bankLabel="Bank or mobile money"
+                fieldErrors={fieldErrors}
+              />
+            </>
+          )}
+
+          <div className="flex items-center gap-4">
+            <Saving label={needsPayout ? "Save and switch on" : "Switch on"} />
+            {needsPayout && (
+              <button
+                type="button"
+                onClick={() => setSettingUp(false)}
+                className="text-sm text-nk-neutral-500 hover:text-nk-text"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 /**
  * Payout details — the bank/mobile money account storefront sales settle
  * into. Onboarding is the only other place a subaccount ever gets created;
@@ -410,19 +641,14 @@ export function PayoutForm({
     updatePayoutDetails,
     {}
   );
-  const ids = { bankCode: useId(), accountNumber: useId() };
   const fieldErrors = state.fieldErrors ?? {};
-
-  const bankOptions = banks.filter((b) => b.type !== "mobile_money");
-  const momoOptions = banks.filter((b) => b.type === "mobile_money");
 
   return (
     <section className="rounded-md border border-nk-neutral-800 bg-nk-surface p-6 sm:p-8">
       <h2 className="text-base font-medium tracking-tight">Payout details</h2>
       <p className="mt-2 text-sm leading-relaxed text-nk-neutral-400">
-        Where your storefront sales get paid. We charge 3% on storefront sales
-        only, covering all payment processing fees — manual orders are always
-        free.
+        Where your online storefront payments get paid out. Orders you record
+        yourself, and orders paid outside checkout, carry no fee.
       </p>
 
       {current ? (
@@ -451,48 +677,11 @@ export function PayoutForm({
       >
         <FormError message={state.error} />
 
-        <Field
-          label={hasSubaccount ? "New bank or mobile money" : "Bank or mobile money"}
-          htmlFor={ids.bankCode}
-          error={fieldErrors.bankCode}
-        >
-          <select id={ids.bankCode} name="bankCode" defaultValue="" className={inputClass}>
-            <option value="" disabled>
-              Choose one
-            </option>
-            {momoOptions.length > 0 && (
-              <optgroup label="Mobile money">
-                {momoOptions.map((bank) => (
-                  <option key={bank.code} value={bank.code}>
-                    {bank.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            <optgroup label="Banks">
-              {bankOptions.map((bank) => (
-                <option key={bank.code} value={bank.code}>
-                  {bank.name}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </Field>
-
-        <Field
-          label="Account or mobile money number"
-          htmlFor={ids.accountNumber}
-          error={fieldErrors.accountNumber}
-        >
-          <input
-            id={ids.accountNumber}
-            name="accountNumber"
-            inputMode="numeric"
-            placeholder="0244000000"
-            autoComplete="off"
-            className={inputClass}
-          />
-        </Field>
+        <PayoutFields
+          banks={banks}
+          bankLabel={hasSubaccount ? "New bank or mobile money" : "Bank or mobile money"}
+          fieldErrors={fieldErrors}
+        />
 
         <div className="flex items-center gap-4">
           <Saving label={hasSubaccount ? "Update payout details" : "Add payout details"} />
@@ -500,6 +689,73 @@ export function PayoutForm({
         </div>
       </form>
     </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+/** The merchant's own policy (D-23). Empty = nothing shown on the shop. */
+export function ReturnsPolicyForm({ policy }: { policy: string | null }) {
+  const [state, formAction] = useActionState<SettingsState, FormData>(
+    updateReturnsPolicy,
+    {}
+  );
+  const id = useId();
+
+  return (
+    // React resets a form after its action; keep what was typed.
+    <form
+      action={formAction}
+      onReset={(event) => event.preventDefault()}
+      id="returns"
+      className="scroll-mt-20 space-y-5 rounded-md border border-nk-neutral-800 bg-nk-surface p-6 sm:p-8"
+    >
+      <div>
+        <h2 className="text-base font-medium tracking-tight">Returns and refunds</h2>
+        <p className="mt-2 text-sm leading-relaxed text-nk-neutral-400">
+          Your own policy, in your own words. Shoppers can read it at checkout
+          and from a link at the bottom of your shop. Say what can be returned,
+          how soon, who pays for delivery, and how you refund. You handle
+          returns and refunds with shoppers yourself.
+        </p>
+      </div>
+
+      {/* Electronic Transactions Act 2008, ss.47, 49 and 54. */}
+      <div className="rounded-md border border-nk-neutral-800 px-4 py-3 text-xs leading-relaxed text-nk-neutral-400">
+        <p className="font-medium text-nk-text">What Ghana&rsquo;s law says</p>
+        <ul className="mt-1.5 list-disc space-y-1 pl-4">
+          <li>
+            Shoppers who buy online can usually cancel within 14 days of
+            receiving their goods, whatever your policy says. Food, perishable
+            goods and items made to order are among the exceptions.
+          </li>
+          <li>
+            Shoppers must be able to see your business name, address, phone
+            and email. If they can&rsquo;t, they can cancel and get a refund.
+            Put them in your policy.
+          </li>
+        </ul>
+        <p className="mt-1.5">A short summary, not legal advice.</p>
+      </div>
+
+      <FormError message={state.error} />
+
+      <Field label="Your policy" htmlFor={id} hint="Optional">
+        <textarea
+          id={id}
+          name="returnsPolicy"
+          rows={7}
+          maxLength={MAX_RETURNS_POLICY}
+          defaultValue={policy ?? ""}
+          className={inputClass}
+        />
+      </Field>
+
+      <div className="flex items-center gap-4">
+        <Saving label="Save policy" />
+        <Saved at={state.savedAt} />
+      </div>
+    </form>
   );
 }
 
@@ -527,7 +783,10 @@ export function SocialsForm({
   const fieldErrors = state.fieldErrors ?? {};
 
   return (
-    <section className="rounded-md border border-nk-neutral-800 bg-nk-surface p-6 sm:p-8">
+    <section
+      id="socials"
+      className="scroll-mt-20 rounded-md border border-nk-neutral-800 bg-nk-surface p-6 sm:p-8"
+    >
       <h2 className="text-base font-medium tracking-tight">Socials</h2>
       <p className="mt-2 text-sm leading-relaxed text-nk-neutral-400">
         Shown as icons in your shop&rsquo;s footer. All optional — only the
@@ -563,15 +822,15 @@ export function SocialsForm({
           label="WhatsApp number"
           htmlFor={ids.whatsapp}
           hint="Customers can message you directly"
-          error={fieldErrors.whatsappNumber}
         >
-          <input
+          <GhanaPhoneInput
             id={ids.whatsapp}
             name="whatsappNumber"
-            inputMode="tel"
-            placeholder="0244000000"
-            defaultValue={whatsappNumber ?? ""}
-            className={inputClass}
+            whatsapp
+            defaultValue={whatsappNumber}
+            className={`${inputClass} aria-invalid:border-nk-accent-300`}
+            error={fieldErrors.whatsappNumber}
+            errorClassName="mt-1.5 text-xs text-nk-accent-300"
           />
         </Field>
 

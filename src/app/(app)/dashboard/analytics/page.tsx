@@ -1,3 +1,7 @@
+import type { ReactNode } from "react";
+
+import Link from "next/link";
+
 import { TopBar } from "@/components/dashboard/nocturne/top-bar";
 import {
   Bar,
@@ -15,7 +19,7 @@ import {
   getSalesReport,
   getStockValueByCategory,
 } from "@/lib/dashboard/queries";
-import { requireMerchant } from "@/lib/merchant/current";
+import { requireDashboardMerchant } from "@/lib/billing/gate";
 import { SalesReport } from "./sales-report";
 
 export const metadata = { title: "Analytics — PrimeCart" };
@@ -28,7 +32,7 @@ const CHANNEL_FILL: Record<string, string> = {
 };
 
 export default async function AnalyticsPage() {
-  const merchant = await requireMerchant();
+  const merchant = await requireDashboardMerchant();
   const storefront = merchant.storefront!;
 
   const [kpis, overviewKpis, daily, weekly, monthly, channels, categories, bestSellers] =
@@ -45,13 +49,30 @@ export default async function AnalyticsPage() {
 
   const bestSellerMax = Math.max(...bestSellers.map((item) => item.sold), 1);
 
-  const cards = [
+  // DEV-6 (Phase 15) — coverage matters more than the profit number itself
+  // here: without it a merchant can't tell whether a low profit means low
+  // margins or just missing cost data.
+  const coveragePct = Math.round(kpis.profit.coverage * 100);
+  const profitSub =
+    kpis.profit.coverage < 1 ? (
+      <Link
+        href="/dashboard/products?filter=no-cost"
+        className="underline underline-offset-4 hover:text-nk-text"
+      >
+        Based on {coveragePct}% of sales — add cost prices to see the rest
+      </Link>
+    ) : (
+      "Last 12 months"
+    );
+
+  const cards: { label: string; value: string; sub: ReactNode }[] = [
     { label: "Revenue 12 months", value: formatGhs(kpis.revenue), sub: "Last 12 months" },
+    { label: "Profit 12 months", value: formatGhs(kpis.profit.netProfit), sub: profitSub },
     { label: "Orders", value: String(kpis.orders), sub: "Last 12 months" },
     { label: "Repeat rate", value: `${Math.round(kpis.repeatRate * 100)}%`, sub: "Last 12 months" },
     { label: "Refunds", value: String(kpis.refunds), sub: "Last 12 months" },
     // Current stock value (12.3) — a snapshot, not a trailing window, unlike
-    // the four cards above.
+    // the five cards above.
     { label: "Current stock value", value: formatGhs(overviewKpis.stockValue), sub: "Right now" },
   ];
 
@@ -64,12 +85,12 @@ export default async function AnalyticsPage() {
         shopLabel={`${storefront.subdomain}.${getRootDomain()}`}
       />
 
-      <div className="flex flex-col gap-3.5 px-6 pt-5 pb-10">
-        <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="flex flex-col gap-3.5 px-4 pt-5 pb-10 sm:px-6">
+        <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-3 2xl:grid-cols-6">
           {cards.map((card) => (
             <Card key={card.label} className="flex flex-col gap-1.5 px-4 py-3.5">
               <Kicker className="text-nk-neutral-500">{card.label}</Kicker>
-              <span className="text-2xl leading-none font-medium tracking-tight">
+              <span className="text-lg leading-none font-medium tracking-tight wrap-anywhere sm:text-2xl">
                 {card.value}
               </span>
               <span className="text-xs text-nk-neutral-500">{card.sub}</span>
@@ -77,8 +98,8 @@ export default async function AnalyticsPage() {
           ))}
         </div>
 
-        <div className="grid gap-3.5 lg:grid-cols-5">
-          <Card className="px-5 py-4.5 col-span-3">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-5">
+          <Card className="px-5 py-4.5 lg:col-span-3">
             <div className="mb-4">
               <CardHeading>Total sales</CardHeading>
             </div>
@@ -86,7 +107,7 @@ export default async function AnalyticsPage() {
             <SalesReport daily={daily} weekly={weekly} monthly={monthly} />
           </Card>
 
-          <Card className="px-5 py-4.5 col-span-2">
+          <Card className="px-5 py-4.5 lg:col-span-2">
             <div className="mb-3">
               <CardHeading>Best selling products</CardHeading>
             </div>
@@ -111,7 +132,7 @@ export default async function AnalyticsPage() {
           </Card>
         </div>
 
-        <div className="grid gap-3.5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
           <Card className="px-5 py-4.5">
             <div className="mb-3">
               <CardHeading>Where orders come from</CardHeading>

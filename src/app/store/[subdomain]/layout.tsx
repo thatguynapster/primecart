@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react/dist/ssr";
 import { notFound } from "next/navigation";
 
+import { isShopOffline, takesOrders } from "@/lib/billing/state";
 import { getMerchantBySubdomain } from "@/lib/merchant/lookup";
 import { brandStyle } from "@/lib/storefront/brand";
 import { getBestSellingCategories } from "@/lib/storefront/bestsellers";
@@ -39,40 +40,55 @@ export default async function StorefrontLayout({
     getBestSellingCategories(merchant.id),
   ]);
 
+  const closed = !takesOrders(merchant);
+  // Only order pages get this far then (see the proxy), so nothing here links
+  // into the shop.
+  const offline = isShopOffline(merchant);
+
+  const brand = (
+    <>
+      {merchant.logoUrl ? (
+        <Image
+          src={merchant.logoUrl}
+          alt=""
+          width={32}
+          height={32}
+          className="size-8 shrink-0 rounded-lg object-cover"
+        />
+      ) : (
+        <span
+          className="grid size-8 shrink-0 place-items-center rounded-lg text-[13px] font-bold"
+          style={{ background: "var(--brand)", color: "var(--on-brand)" }}
+        >
+          {merchant.businessName.charAt(0).toUpperCase()}
+        </span>
+      )}
+      <span className="hidden truncate text-[15px] font-semibold tracking-tight sm:inline">
+        {merchant.businessName}
+      </span>
+    </>
+  );
+
   return (
     <div
       style={brandStyle(merchant.primaryColor)}
-      className="flex min-h-full flex-col bg-white text-neutral-900"
+      className="flex min-h-dvh flex-col bg-white text-neutral-900"
     >
       <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-5xl items-center gap-3 px-4 sm:px-6 justify-between">
-          <Link href="/" className="flex min-w-0 shrink-0 items-center gap-2.5">
-            {merchant.logoUrl ? (
-              <Image
-                src={merchant.logoUrl}
-                alt=""
-                width={32}
-                height={32}
-                className="size-8 shrink-0 rounded-lg object-cover"
-              />
-            ) : (
-              <span
-                className="grid size-8 shrink-0 place-items-center rounded-lg text-[13px] font-bold"
-                style={{ background: "var(--brand)", color: "var(--on-brand)" }}
-              >
-                {merchant.businessName.charAt(0).toUpperCase()}
-              </span>
-            )}
-            <span className="hidden truncate text-[15px] font-semibold tracking-tight sm:inline">
-              {merchant.businessName}
-            </span>
-          </Link>
+          {offline ? (
+            <div className="flex min-w-0 shrink-0 items-center gap-2.5">{brand}</div>
+          ) : (
+            <Link href="/" className="flex min-w-0 shrink-0 items-center gap-2.5">
+              {brand}
+            </Link>
+          )}
 
           {/* Reference section 1: nav links as category names. Data-driven per
               merchant rather than the reference's hardcoded electronics list —
               hidden below xl, where the search box (kept visible at every
               width per the owner's instruction) needs the room instead. */}
-          {categories.length > 0 && (
+          {!offline && categories.length > 0 && (
             <nav className="hidden min-w-0 shrink-0 items-center gap-5 overflow-x-auto xl:flex">
               <Link
                 href="/"
@@ -96,7 +112,7 @@ export default async function StorefrontLayout({
               category filter switching it out from under the shopper, or
               search only appearing on some pages, was the exact "bad UX"
               flagged. Submits a plain GET to the dedicated products listing. */}
-          <div className="flex gap-3">
+          {!offline && <div className="flex gap-3">
             <form action="/products" className="min-w-0 max-w-44 flex-1">
               <label className="flex items-center gap-2 rounded-full border border-neutral-300 px-3.5 py-2 focus-within:border-neutral-900">
                 <MagnifyingGlass size={15} className="flex-none text-neutral-400" />
@@ -110,10 +126,26 @@ export default async function StorefrontLayout({
               </label>
             </form>
 
-            <CartSheet subdomain={subdomain} primaryColor={merchant.primaryColor} />
-          </div>
+            <CartSheet
+              subdomain={subdomain}
+              primaryColor={merchant.primaryColor}
+              storeName={merchant.businessName}
+              paymentsEnabled={merchant.storefrontPaymentsEnabled}
+              deliveryOptions={merchant.deliveryOptions}
+              returnsPolicy={merchant.returnsPolicy}
+              closed={closed}
+            />
+          </div>}
         </div>
       </header>
+
+      {closed && (
+        <p className="border-b border-neutral-200 bg-neutral-100 px-4 py-2.5 text-center text-[13.5px] text-neutral-700">
+          {offline
+            ? "This storefront is no longer active. You can still view your order."
+            : `${merchant.businessName} isn\u2019t taking new orders right now.`}
+        </p>
+      )}
 
       <main className="flex-1">{children}</main>
 
@@ -176,9 +208,18 @@ export default async function StorefrontLayout({
                   )}
                 </div>
               )}
+
+              {!offline && merchant.returnsPolicy && (
+                <Link
+                  href="/returns"
+                  className="mt-4 inline-block text-[13px] text-neutral-400 underline underline-offset-4 hover:text-white"
+                >
+                  Returns and refunds
+                </Link>
+              )}
             </div>
 
-            {bestSellingCategories.length > 0 && (
+            {!offline && bestSellingCategories.length > 0 && (
               <div className="min-w-32">
                 <p className="text-[11.5px] font-semibold tracking-wide text-neutral-400 uppercase">
                   Categories

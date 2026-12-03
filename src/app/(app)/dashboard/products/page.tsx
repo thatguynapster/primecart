@@ -9,7 +9,7 @@ import {
 } from "@/components/dashboard/nocturne/ui";
 import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
 import { formatGhs } from "@/lib/format";
-import { requireMerchant } from "@/lib/merchant/current";
+import { requireDashboardMerchant } from "@/lib/billing/gate";
 import { isLowStock, listProducts } from "@/lib/products/queries";
 
 export const metadata = { title: "Products — PrimeCart" };
@@ -24,7 +24,7 @@ function initials(name: string): string {
 export default async function ProductsPage({
   searchParams,
 }: PageProps<"/dashboard/products">) {
-  const merchant = await requireMerchant();
+  const merchant = await requireDashboardMerchant();
   const storefront = merchant.storefront!;
   const params = await searchParams;
 
@@ -47,13 +47,28 @@ export default async function ProductsPage({
   const low = active.filter((product) =>
     product.variants.some((variant) => variant.isActive && isLowStock(variant))
   );
+  // DEV-6 (Phase 15) — what the "add cost prices to see the rest" link on the
+  // analytics profit card points at, so a merchant can fix the coverage gap
+  // without hunting through every product.
+  const noCost = active.filter((product) =>
+    product.variants.some(
+      (variant) => variant.isActive && variant.costPrice == null
+    )
+  );
 
   const shown =
-    filter === "archived" ? archived : filter === "low" ? low : active;
+    filter === "archived"
+      ? archived
+      : filter === "low"
+        ? low
+        : filter === "no-cost"
+          ? noCost
+          : active;
 
   const chips = [
     { key: "all", label: `All ${active.length}` },
     { key: "low", label: `Low stock ${low.length}` },
+    { key: "no-cost", label: `No cost ${noCost.length}` },
     { key: "archived", label: `Archived ${archived.length}` },
   ];
 
@@ -66,7 +81,7 @@ export default async function ProductsPage({
         shopLabel={`${storefront.subdomain}.${getRootDomain()}`}
       />
 
-      <div className="flex flex-col gap-3 px-6 pt-5 pb-10">
+      <div className="flex flex-col gap-3 px-4 pt-5 pb-10 sm:px-6">
         <div className="flex flex-wrap items-center gap-1.5">
           {chips.map((chip) => {
             const isActive = chip.key === filter;
@@ -103,7 +118,9 @@ export default async function ProductsPage({
                   ? "Nothing archived."
                   : filter === "low"
                     ? "Nothing is running low."
-                    : "No products yet."
+                    : filter === "no-cost"
+                      ? "Every product has a cost price."
+                      : "No products yet."
             }
             body={
               filter === "all" && !search
@@ -119,11 +136,12 @@ export default async function ProductsPage({
             }
           />
         ) : (
-          <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
             {shown.map((product) => {
               const variants = product.variants.filter((v) => v.isActive);
               const units = variants.reduce((sum, v) => sum + v.stock, 0);
               const runningLow = variants.some(isLowStock);
+              const missingCost = variants.some((v) => v.costPrice == null);
               const prices = variants.map((v) => v.price);
               const price =
                 prices.length === 0
@@ -166,8 +184,18 @@ export default async function ProductsPage({
 
                     <div className="flex min-w-0 flex-1 flex-col gap-1.25">
                       <div className="flex items-baseline justify-between gap-2.5">
-                        <span className="truncate text-sm">
-                          {product.name}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-sm">
+                            {product.name}
+                          </span>
+                          {missingCost && (
+                            <span
+                              title="Add a cost price to include this product in profit reports"
+                              className="rounded-full border border-nk-neutral-800 px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-nk-neutral-400"
+                            >
+                              No cost
+                            </span>
+                          )}
                         </span>
                         <span className="flex-none text-sm font-medium">
                           {price}

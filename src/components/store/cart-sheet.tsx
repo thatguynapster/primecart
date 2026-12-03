@@ -10,6 +10,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { CartView } from "@/components/store/cart-view";
+import type { DeliveryOption } from "@/lib/orders/delivery";
 import { brandStyle } from "@/lib/storefront/brand";
 import { cartCount, useCartStore } from "@/lib/storefront/cart";
 import { useIsClient } from "@/lib/use-is-client";
@@ -29,9 +30,19 @@ import { useIsClient } from "@/lib/use-is-client";
 export function CartSheet({
   subdomain,
   primaryColor,
+  storeName,
+  paymentsEnabled,
+  deliveryOptions,
+  returnsPolicy,
+  closed,
 }: {
   subdomain: string;
   primaryColor: string;
+  storeName: string;
+  paymentsEnabled: boolean;
+  deliveryOptions: DeliveryOption[];
+  returnsPolicy: string | null;
+  closed: boolean;
 }) {
   const useStore = useCartStore(subdomain);
   const lines = useStore((state) => state.lines);
@@ -62,7 +73,7 @@ export function CartSheet({
 
       <SheetContent
         side="right"
-        className="w-full sm:max-w-md"
+        className="data-[side=right]:w-full data-[side=right]:sm:max-w-md"
         style={brandStyle(primaryColor)}
       >
         <SheetHeader>
@@ -70,7 +81,14 @@ export function CartSheet({
         </SheetHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
-          <CartView subdomain={subdomain} />
+          <CartView
+            subdomain={subdomain}
+            storeName={storeName}
+            paymentsEnabled={paymentsEnabled}
+            deliveryOptions={deliveryOptions}
+            returnsPolicy={returnsPolicy}
+            closed={closed}
+          />
         </div>
       </SheetContent>
     </Sheet>

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 
 import { TopBar } from "@/components/dashboard/nocturne/top-bar";
 import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
-import { requireMerchant } from "@/lib/merchant/current";
+import { requireDashboardMerchant } from "@/lib/billing/gate";
 import { getProduct, listCategories } from "@/lib/products/queries";
 import { variantImages } from "@/lib/products/variants";
 import { isImageUploadConfigured } from "@/lib/r2";
@@ -14,10 +14,10 @@ export default async function ProductDetailPage({
   params,
   searchParams,
 }: PageProps<"/dashboard/products/[productId]">) {
-  const merchant = await requireMerchant();
+  const merchant = await requireDashboardMerchant();
   const storefront = merchant.storefront!;
   const { productId } = await params;
-  const { from } = await searchParams;
+  const { from, photos } = await searchParams;
 
   // Only ever follow a `from` that actually points back into this list — a
   // stray or tampered value falls back to the bare list route rather than
@@ -52,7 +52,7 @@ export default async function ProductDetailPage({
         shopLabel={`${storefront.subdomain}.${getRootDomain()}`}
       />
 
-      <main className="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
+      <main className="mx-auto w-full max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
       <Link
         href={backHref}
         className="text-sm text-nk-neutral-500 hover:text-nk-text"
@@ -72,6 +72,15 @@ export default async function ProductDetailPage({
       </div>
 
       <div className="mt-8 space-y-8">
+        {photos === "failed" && product.images.length === 0 && (
+          <p
+            role="alert"
+            className="rounded-md border border-red-900/60 bg-red-950/40 px-4 py-3 text-sm text-red-300"
+          >
+            Your product is saved, but its photos couldn&rsquo;t be uploaded.
+            Please add them again below.
+          </p>
+        )}
         <ProductImages
           productId={product.id}
           images={product.images}

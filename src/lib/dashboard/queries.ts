@@ -1,4 +1,6 @@
 import { aggregate, isoDate, oid } from "@/lib/db/aggregate";
+import { HAS_HOLD } from "@/lib/orders/expiry-filter";
+import { LEGACY_D16_FEE_CAP_PESEWAS, STOREFRONT_FEE_RATE } from "@/lib/paystack";
 
 /**
  * Dashboard reporting.
@@ -15,6 +17,16 @@ import { aggregate, isoDate, oid } from "@/lib/db/aggregate";
  * the same raw-pipeline plumbing, so it is shared rather than duplicated.
  */
 
+/**
+ * An order's sales value: what was paid minus the delivery fee, which mostly
+ * goes to a rider and isn't the shop's revenue. Orders from before delivery
+ * fees have no such field. The 3% on delivery still counts as a cost, since
+ * the merchant pays it (platformFee is on the full total).
+ */
+const SALES = {
+	$subtract: ["$total", { $ifNull: ["$deliveryFee", 0] }]
+};
+
 function daysAgo(days: number): Date {
 	return new Date(Date.now() - days * 86_400_000);
 }
@@ -23,9 +35,36 @@ function daysAgo(days: number): Date {
 // Overview
 // ---------------------------------------------------------------------------
 
+/**
+ * Orders still in hand, of any age: not yet delivered, cancelled or expired.
+ * Leaves out a storefront order whose shopper is still on Paystack (unpaid,
+ * with a hold): it becomes an order when paid, or expires within minutes.
+ * Keeps a late payment on an expired order, which needs the merchant.
+ */
+const OPEN_ORDER = {
+	$or: [
+		{
+			status: { $in: ["PENDING", "CONFIRMED", "PROCESSING", "SHIPPED"] },
+			$nor: [
+				{
+					status: "PENDING",
+					paymentStatus: "UNPAID",
+					reservedUntil: { $gt: isoDate(HAS_HOLD) }
+				}
+			]
+		},
+		{ status: "EXPIRED", paymentStatus: "PAID" }
+	]
+};
+
 export type OverviewKpis = {
 	revenue: number;
+	/** Paid in the last 30 days. */
 	orders: number;
+	/** In hand now, of any age (OPEN_ORDER). */
+	openOrders: number;
+	/** Of those, new ones the merchant hasn't confirmed. */
+	newOrders: number;
 	averageOrder: number;
 	stockValue: number;
 	lowStockCount: number;
@@ -34,7 +73,7 @@ export type OverviewKpis = {
 export async function getOverviewKpis(
 	merchantId: string
 ): Promise<OverviewKpis> {
-	const [sales, stock, low] = await Promise.all([
+	const [sales, open, stock, low] = await Promise.all([
 		// Paid orders only — an unpaid reservation is not revenue.
 		aggregate<{ revenue: number; orders: number }>("Order", [
 			{
@@ -47,8 +86,19 @@ export async function getOverviewKpis(
 			{
 				$group: {
 					_id: null,
-					revenue: { $sum: "$total" },
+					revenue: { $sum: SALES },
 					orders: { $sum: 1 }
+				}
+			}
+		]),
+
+		aggregate<{ open: number; fresh: number }>("Order", [
+			{ $match: { merchantId: oid(merchantId), ...OPEN_ORDER } },
+			{
+				$group: {
+					_id: null,
+					open: { $sum: 1 },
+					fresh: { $sum: { $cond: [{ $eq: ["$status", "PENDING"] }, 1, 0] } }
 				}
 			}
 		]),
@@ -90,6 +140,8 @@ export async function getOverviewKpis(
 	return {
 		revenue,
 		orders,
+		openOrders: open[0]?.open ?? 0,
+		newOrders: open[0]?.fresh ?? 0,
 		averageOrder: orders > 0 ? revenue / orders : 0,
 		stockValue: stock[0]?.value ?? 0,
 		lowStockCount: low[0]?.count ?? 0
@@ -116,7 +168,7 @@ async function dailyPaidTotals(
 				_id: {
 					$dateToString: { format: "%Y-%m-%d", date: "$createdAt" }
 				},
-				total: { $sum: "$total" }
+				total: { $sum: SALES }
 			}
 		}
 	]);
@@ -222,7 +274,12 @@ export type SavedView =
 function viewFilter(view: SavedView): Record<string, unknown> {
 	switch (view) {
 		case "unpaid":
-			return { paymentStatus: "UNPAID" };
+			// Open orders still waiting on money. Expired/cancelled ones are
+			// unpaid too, but there is nothing left to collect on them.
+			return {
+				paymentStatus: "UNPAID",
+				status: { $nin: ["CANCELLED", "EXPIRED"] }
+			};
 		case "fulfil":
 			return { status: { $in: ["CONFIRMED", "PROCESSING"] } };
 		case "storefront":
@@ -247,6 +304,8 @@ export type OrderRow = {
 	channel: string;
 	status: string;
 	paymentStatus: string;
+	/** D-18c: false = checkout-off order whose stock isn't taken yet. */
+	stockReserved: boolean | null;
 	total: number;
 	createdAt: string;
 };
@@ -269,6 +328,7 @@ export async function listOrders(
 			source: string;
 			status: string;
 			paymentStatus: string;
+			stockReserved?: boolean | null;
 			total: number;
 			createdAt: { $date: string };
 		}>("Order", [
@@ -294,6 +354,7 @@ export async function listOrders(
 					source: 1,
 					status: 1,
 					paymentStatus: 1,
+					stockReserved: 1,
 					total: 1,
 					createdAt: 1,
 					customerName: {
@@ -319,6 +380,7 @@ export async function listOrders(
 			channel: row.source,
 			status: row.status,
 			paymentStatus: row.paymentStatus,
+			stockReserved: row.stockReserved ?? null,
 			total: row.total,
 			createdAt: row.createdAt.$date
 		})),
@@ -333,6 +395,10 @@ export async function listOrders(
  * state from task 10.8 — a paid order stuck at EXPIRED is exactly the kind of
  * thing this badge exists to surface, even though it isn't "to fulfil" in the
  * ordinary sense.
+ *
+ * D-18: plus new checkout-off storefront orders (PENDING, unpaid, stock not
+ * taken). The merchant has to message the buyer to confirm and arrange
+ * payment, and nothing else will prompt them to.
  */
 export async function countOrdersNeedingAction(
 	merchantId: string
@@ -343,7 +409,8 @@ export async function countOrdersNeedingAction(
 				merchantId: oid(merchantId),
 				$or: [
 					{ status: { $in: ["CONFIRMED", "PROCESSING"] } },
-					{ status: "EXPIRED", paymentStatus: "PAID" }
+					{ status: "EXPIRED", paymentStatus: "PAID" },
+					{ status: "PENDING", paymentStatus: "UNPAID", stockReserved: false }
 				]
 			}
 		},
@@ -405,7 +472,7 @@ export async function listCustomers(
 								$sum: {
 									$cond: [
 										{ $eq: ["$paymentStatus", "PAID"] },
-										"$total",
+										SALES,
 										0
 									]
 								}
@@ -445,11 +512,132 @@ export async function listCustomers(
 // Analytics
 // ---------------------------------------------------------------------------
 
+// DEV-6 (Phase 15), §A.5. `platformFee`/`lineItems.costPrice` are both
+// optional — null means "unknown cost" or "pre-D-16 order", never 0 (see
+// docs/PROFIT_AND_CUSTOMIZATION.md §0). Revenue, cost and coverage describe
+// only the subset of paid line items with a known cost; fees are subtracted
+// across every paid order regardless of coverage, which understates net
+// profit slightly rather than overstating it — the safer direction.
+export type ProfitSummary = {
+	revenue: number; // all paid line revenue
+	costedRevenue: number; // revenue from lines with a known cost
+	cost: number; // cost of those lines only
+	grossProfit: number; // costedRevenue − cost
+	platformFees: number; // PrimeCart's cut across all paid orders
+	netProfit: number; // grossProfit − platformFees
+	coverage: number; // costedRevenue / revenue, 0..1
+};
+
+type ProfitFacetResult = {
+	fees?: { fees: number }[];
+	lines?: { revenue: number; costedRevenue: number; cost: number }[];
+};
+
+export async function getProfitSummary(
+	merchantId: string,
+	sinceDate: Date
+): Promise<ProfitSummary> {
+	// In GHS, matching Order.total/platformFee. Only used for the legacy
+	// fallback below — new orders always carry a platformFee snapshot (D-18b
+	// removed the cap for them).
+	const feeCapGhs = LEGACY_D16_FEE_CAP_PESEWAS / 100;
+
+	const [result] = await aggregate<ProfitFacetResult>("Order", [
+		{
+			$match: {
+				merchantId: oid(merchantId),
+				paymentStatus: "PAID",
+				createdAt: { $gte: isoDate(sinceDate) }
+			}
+		},
+		// Order-level fee first, before $unwind multiplies orders into lines.
+		// Falls back to 3% under D-16's GHS 100 cap for storefront orders placed
+		// before `platformFee` existed (pre-2026-10-06) — the terms those orders
+		// were actually charged under. Possibly off by the cap for pre-D-16,
+		// uncapped ones. Acceptable (see §A.5).
+		{
+			$set: {
+				fee: {
+					$ifNull: [
+						"$platformFee",
+						{
+							$cond: [
+								{ $eq: ["$source", "STOREFRONT"] },
+								{
+									$min: [
+										{ $multiply: ["$total", STOREFRONT_FEE_RATE] },
+										feeCapGhs
+									]
+								},
+								0
+							]
+						}
+					]
+				}
+			}
+		},
+		{
+			$facet: {
+				fees: [{ $group: { _id: null, fees: { $sum: "$fee" } } }],
+				lines: [
+					{ $unwind: "$lineItems" },
+					{
+						$group: {
+							_id: null,
+							revenue: { $sum: "$lineItems.subtotal" },
+							costedRevenue: {
+								$sum: {
+									$cond: [
+										{
+											$ne: [
+												{ $ifNull: ["$lineItems.costPrice", null] },
+												null
+											]
+										},
+										"$lineItems.subtotal",
+										0
+									]
+								}
+							},
+							cost: {
+								$sum: {
+									$multiply: [
+										{ $ifNull: ["$lineItems.costPrice", 0] },
+										"$lineItems.quantity"
+									]
+								}
+							}
+						}
+					}
+				]
+			}
+		}
+	]);
+
+	const platformFees = result?.fees?.[0]?.fees ?? 0;
+	const lines = result?.lines?.[0];
+	const revenue = lines?.revenue ?? 0;
+	const costedRevenue = lines?.costedRevenue ?? 0;
+	const cost = lines?.cost ?? 0;
+	const grossProfit = costedRevenue - cost;
+
+	return {
+		revenue,
+		costedRevenue,
+		cost,
+		grossProfit,
+		platformFees,
+		netProfit: grossProfit - platformFees,
+		coverage: revenue > 0 ? costedRevenue / revenue : 0
+	};
+}
+
 export type AnalyticsKpis = {
 	revenue: number;
 	orders: number;
 	repeatRate: number;
 	refunds: number;
+	profit: ProfitSummary;
 };
 
 export async function getAnalyticsKpis(
@@ -457,7 +645,9 @@ export async function getAnalyticsKpis(
 ): Promise<AnalyticsKpis> {
 	const since = isoDate(daysAgo(365));
 
-	const [totals, repeat, refunds] = await Promise.all([
+	// Bundled into this Promise.all, not awaited separately, so the analytics
+	// page stays one round-trip (§A.5).
+	const [totals, repeat, refunds, profit] = await Promise.all([
 		aggregate<{ revenue: number; orders: number }>("Order", [
 			{
 				$match: {
@@ -469,7 +659,7 @@ export async function getAnalyticsKpis(
 			{
 				$group: {
 					_id: null,
-					revenue: { $sum: "$total" },
+					revenue: { $sum: SALES },
 					orders: { $sum: 1 }
 				}
 			}
@@ -502,7 +692,9 @@ export async function getAnalyticsKpis(
 				}
 			},
 			{ $count: "count" }
-		])
+		]),
+
+		getProfitSummary(merchantId, daysAgo(365))
 	]);
 
 	const repeatRow = repeat[0];
@@ -514,7 +706,8 @@ export async function getAnalyticsKpis(
 			repeatRow && repeatRow.total > 0
 				? repeatRow.repeat / repeatRow.total
 				: 0,
-		refunds: refunds[0]?.count ?? 0
+		refunds: refunds[0]?.count ?? 0,
+		profit
 	};
 }
 
@@ -530,7 +723,7 @@ export async function getMonthlyRevenue(merchantId: string): Promise<DayBar[]> {
 		{
 			$group: {
 				_id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
-				total: { $sum: "$total" }
+				total: { $sum: SALES }
 			}
 		}
 	]);

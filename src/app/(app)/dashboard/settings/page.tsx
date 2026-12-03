@@ -1,17 +1,20 @@
 import { TopBar } from "@/components/dashboard/nocturne/top-bar";
 import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
-import { requireMerchant } from "@/lib/merchant/current";
+import { requireDashboardMerchant } from "@/lib/billing/gate";
 import {
   getSubaccount,
   listGhanaianBanks,
   type PaystackSubaccountDetails,
 } from "@/lib/paystack";
 import { isImageUploadConfigured } from "@/lib/r2";
+import { DeliveryForm } from "./delivery-form";
 import {
   BannerForm,
+  CheckoutAddonForm,
   HeroForm,
   LogoForm,
   PayoutForm,
+  ReturnsPolicyForm,
   ShopDetailsForm,
   SocialsForm,
 } from "./settings-forms";
@@ -21,14 +24,19 @@ export const metadata = {
 };
 
 export default async function SettingsPage() {
-  const merchant = await requireMerchant();
+  const merchant = await requireDashboardMerchant();
   // The dashboard layout redirects anyone without a storefront to onboarding.
   const storefront = merchant.storefront!;
 
   const [banks, currentPayout] = await Promise.all([
-    listGhanaianBanks(),
+    // Best-effort: a Paystack blip must not take the whole settings page down.
+    listGhanaianBanks().catch((error: unknown) => {
+      console.error("Could not load the bank list from Paystack:", error);
+      return [];
+    }),
     getCurrentPayout(merchant.paystackSubaccountCode),
   ]);
+  const hasSubaccount = Boolean(merchant.paystackSubaccountCode);
 
   return (
     <>
@@ -39,7 +47,7 @@ export default async function SettingsPage() {
         shopLabel={`${storefront.subdomain}.${getRootDomain()}`}
       />
 
-      <main className="mx-auto max-w-2xl px-5 py-10 sm:px-8 sm:py-14">
+      <main className="mx-auto w-full max-w-2xl px-5 py-10 sm:px-8 sm:py-14">
         <div className="space-y-6">
           <LogoForm
             logoUrl={storefront.logoUrl}
@@ -68,11 +76,21 @@ export default async function SettingsPage() {
             configured={isImageUploadConfigured()}
           />
 
-          <PayoutForm
+          <CheckoutAddonForm
+            enabled={merchant.storefrontPaymentsEnabled === true}
+            hasSubaccount={hasSubaccount}
             banks={banks}
-            hasSubaccount={Boolean(merchant.paystackSubaccountCode)}
-            current={currentPayout}
           />
+
+          {/* Payout details only matter once there's a subaccount; before
+              that, the checkout card above collects them as it switches on. */}
+          {hasSubaccount && (
+            <PayoutForm banks={banks} hasSubaccount current={currentPayout} />
+          )}
+
+          <DeliveryForm options={merchant.deliveryOptions} />
+
+          <ReturnsPolicyForm policy={storefront.returnsPolicy} />
 
           <SocialsForm
             facebookUrl={storefront.facebookUrl}

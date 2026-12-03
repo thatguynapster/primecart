@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
+import { LAPSED_MESSAGE, isLapsed } from "@/lib/billing/state";
 import { requireMerchant } from "@/lib/merchant/current";
 import { prisma } from "@/lib/prisma";
 import { MAX_IMAGES_PER_PRODUCT } from "@/lib/products/limits";
@@ -58,6 +59,7 @@ type ParsedVariant = {
   stock: number;
   lowStockThreshold: number;
   attributes: Record<string, string>;
+  costPrice: number | null;
 };
 
 function parseVariantFields(
@@ -71,6 +73,7 @@ function parseVariantFields(
   const thresholdRaw = String(formData.get("lowStockThreshold") ?? "").trim();
   const attributeName = String(formData.get("attributeName") ?? "").trim();
   const attributeValue = String(formData.get("attributeValue") ?? "").trim();
+  const costRaw = String(formData.get("costPrice") ?? "").trim();
 
   if (!name) fieldErrors.variantName = "Name this option, e.g. Black or Large.";
 
@@ -92,6 +95,16 @@ function parseVariantFields(
     fieldErrors.lowStockThreshold = "Enter a whole number, 0 or more.";
   }
 
+  // Blank means "unknown", never 0 — a 0 default would make every product
+  // look like it sells at 100% margin (see docs/PROFIT_AND_CUSTOMIZATION.md §0).
+  const costPrice = costRaw === "" ? null : Number(costRaw);
+  if (costPrice !== null && (!Number.isFinite(costPrice) || costPrice < 0)) {
+    fieldErrors.costPrice = "Enter a cost of 0 or more, or leave it blank.";
+  }
+  // Deliberately no check against costPrice > price — selling below cost is
+  // sometimes intentional (clearance, loss leader). The form shows a
+  // non-blocking margin warning instead; see VariantFields.
+
   if (Object.keys(fieldErrors).length > 0) return null;
 
   return {
@@ -102,6 +115,7 @@ function parseVariantFields(
     lowStockThreshold,
     attributes:
       attributeName && attributeValue ? { [attributeName]: attributeValue } : {},
+    costPrice,
   };
 }
 
@@ -114,6 +128,7 @@ export async function createProduct(
   formData: FormData
 ): Promise<FormState> {
   const merchant = await requireMerchant();
+  if (isLapsed(merchant)) return { error: LAPSED_MESSAGE };
 
   const name = String(formData.get("name") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim();
@@ -135,7 +150,7 @@ export async function createProduct(
     fieldErrors.images = `Up to ${MAX_IMAGES_PER_PRODUCT} photos.`;
   } else {
     for (const file of files) {
-      const invalid = validateImageFile(file);
+      const invalid = await validateImageFile(file);
       if (invalid) {
         fieldErrors.images = invalid;
         break;
@@ -161,6 +176,7 @@ export async function createProduct(
     },
   });
 
+  let photosFailed = false;
   if (files.length > 0) {
     const urls: string[] = [];
     try {
@@ -178,7 +194,9 @@ export async function createProduct(
         where: { merchantId: merchant.id, id: product.id },
         data: { images: urls },
       });
-    } catch {
+    } catch (error) {
+      console.error(`Photo upload failed for new product ${product.id}:`, error);
+      photosFailed = true;
       // The product is already saved, so the merchant is sent to it either way
       // rather than losing everything they typed. Anything uploaded before the
       // failure is removed, and they can add photos again from the product page.
@@ -187,7 +205,7 @@ export async function createProduct(
   }
 
   revalidatePath("/dashboard/products");
-  redirect(`/dashboard/products/${product.id}`);
+  redirect(`/dashboard/products/${product.id}${photosFailed ? "?photos=failed" : ""}`);
 }
 
 export async function updateProductDetails(
@@ -195,6 +213,7 @@ export async function updateProductDetails(
   formData: FormData
 ): Promise<FormState> {
   const merchant = await requireMerchant();
+  if (isLapsed(merchant)) return { error: LAPSED_MESSAGE };
 
   const productId = String(formData.get("productId") ?? "");
   const name = String(formData.get("name") ?? "").trim();
@@ -202,7 +221,47 @@ export async function updateProductDetails(
   const category = String(formData.get("category") ?? "").trim();
   const isFeatured = formData.get("isFeatured") === "on";
 
-  if (!name) return { fieldErrors: { name: "Enter a product name." } };
+  const allowCustomization = formData.get("allowCustomization") === "on";
+  const customizationLabelRaw = String(
+    formData.get("customizationLabel") ?? ""
+  ).trim();
+  const customizationMaxLengthRaw = String(
+    formData.get("customizationMaxLength") ?? ""
+  ).trim();
+  const customizationRequired = formData.get("customizationRequired") === "on";
+  const customizationFeeRaw = String(
+    formData.get("customizationFee") ?? ""
+  ).trim();
+
+  const fieldErrors: Record<string, string> = {};
+  if (!name) fieldErrors.name = "Enter a product name.";
+
+  if (customizationLabelRaw.length > 40) {
+    fieldErrors.customizationLabel = "Use at most 40 characters.";
+  }
+
+  const customizationMaxLength =
+    customizationMaxLengthRaw === "" ? null : Number(customizationMaxLengthRaw);
+  if (
+    customizationMaxLength !== null &&
+    (!Number.isInteger(customizationMaxLength) ||
+      customizationMaxLength < 1 ||
+      customizationMaxLength > 200)
+  ) {
+    fieldErrors.customizationMaxLength =
+      "Enter a whole number from 1 to 200, or leave it blank for the default of 30.";
+  }
+
+  const customizationFee =
+    customizationFeeRaw === "" ? null : Number(customizationFeeRaw);
+  if (
+    customizationFee !== null &&
+    (!Number.isFinite(customizationFee) || customizationFee < 0)
+  ) {
+    fieldErrors.customizationFee = "Enter a fee of 0 or more, or leave it blank.";
+  }
+
+  if (Object.keys(fieldErrors).length > 0) return { fieldErrors };
 
   // merchantId in the filter is what makes a guessed productId harmless.
   const { count } = await prisma.product.updateMany({
@@ -212,6 +271,16 @@ export async function updateProductDetails(
       description: description || null,
       category: category || null,
       isFeatured,
+      allowCustomization,
+      // Blank clears it — toggling customization off doesn't clear these
+      // (the form keeps submitting whatever was last saved, see
+      // DetailsForm), but a merchant explicitly blanking the label field
+      // while customization is on should fall back to "Personalisation",
+      // not store an empty string forever.
+      customizationLabel: customizationLabelRaw || null,
+      customizationMaxLength,
+      customizationRequired,
+      customizationFee,
     },
   });
 
@@ -227,6 +296,7 @@ export async function setProductArchived(
   archived: boolean
 ): Promise<void> {
   const merchant = await requireMerchant();
+  if (isLapsed(merchant)) return;
 
   await prisma.product.updateMany({
     where: { merchantId: merchant.id, id: productId },
@@ -246,6 +316,7 @@ export async function uploadProductImages(
   formData: FormData
 ): Promise<FormState> {
   const merchant = await requireMerchant();
+  if (isLapsed(merchant)) return { error: LAPSED_MESSAGE };
   const productId = String(formData.get("productId") ?? "");
 
   const product = await getProduct(merchant.id, productId);
@@ -298,6 +369,7 @@ export async function removeProductImage(
   url: string
 ): Promise<void> {
   const merchant = await requireMerchant();
+  if (isLapsed(merchant)) return;
 
   const product = await getProduct(merchant.id, productId);
   if (!product) return;
@@ -328,6 +400,7 @@ export async function createVariant(
   formData: FormData
 ): Promise<FormState> {
   const merchant = await requireMerchant();
+  if (isLapsed(merchant)) return { error: LAPSED_MESSAGE };
   const productId = String(formData.get("productId") ?? "");
 
   const fieldErrors: Record<string, string> = {};
@@ -354,6 +427,7 @@ export async function editVariant(
   formData: FormData
 ): Promise<FormState> {
   const merchant = await requireMerchant();
+  if (isLapsed(merchant)) return { error: LAPSED_MESSAGE };
   const productId = String(formData.get("productId") ?? "");
   const variantId = String(formData.get("variantId") ?? "");
 
@@ -381,6 +455,7 @@ export async function editVariant(
       price: variant.price,
       lowStockThreshold: variant.lowStockThreshold,
       attributes: variant.attributes,
+      costPrice: variant.costPrice,
     });
 
     await setVariantImages(merchant.id, productId, variantId, selectedImages);
@@ -404,6 +479,7 @@ export async function adjustStock(
   stock: number
 ): Promise<void> {
   const merchant = await requireMerchant();
+  if (isLapsed(merchant)) return;
 
   await setVariantStock(merchant.id, productId, variantId, stock);
 
@@ -417,6 +493,7 @@ export async function setVariantArchived(
   archived: boolean
 ): Promise<void> {
   const merchant = await requireMerchant();
+  if (isLapsed(merchant)) return;
 
   await setVariantActive(merchant.id, productId, variantId, !archived);
 

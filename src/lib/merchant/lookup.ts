@@ -1,3 +1,5 @@
+import { isClosed } from "@/lib/billing/status";
+import type { DeliveryOption } from "@/lib/orders/delivery";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -20,6 +22,13 @@ import { prisma } from "@/lib/prisma";
 
 const CACHE_TTL_MS = 1000 * 60 * 5;
 
+/**
+ * For a shop closed by a lapse (D-24). The proxy and the pages hold separate
+ * caches, so after the merchant pays one can say "open" while the other still
+ * says "off". Short, so that a shop that has just paid isn't shown half open.
+ */
+const CLOSED_CACHE_TTL_MS = 1000 * 15;
+
 type CacheEntry<T> = { data: T; expiresAt: number };
 
 function readCache<T>(cache: Map<string, CacheEntry<T>>, key: string) {
@@ -32,8 +41,13 @@ function readCache<T>(cache: Map<string, CacheEntry<T>>, key: string) {
   return entry;
 }
 
-function writeCache<T>(cache: Map<string, CacheEntry<T>>, key: string, data: T) {
-  cache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+function writeCache<T>(
+  cache: Map<string, CacheEntry<T>>,
+  key: string,
+  data: T,
+  ttlMs: number
+) {
+  cache.set(key, { data, expiresAt: Date.now() + ttlMs });
 }
 
 // ---------------------------------------------------------------------------
@@ -61,6 +75,19 @@ export type StorefrontMerchant = {
   facebookUrl: string | null;
   instagramUrl: string | null;
   whatsappNumber: string | null;
+  /** D-23: the shop's own returns and refunds policy. */
+  returnsPolicy: string | null;
+  /**
+   * D-18a checkout add-on. Cached like everything here, so it can be up to
+   * five minutes stale on another instance: only ever used for labels. The
+   * checkout action re-reads it fresh before deciding anything.
+   */
+  storefrontPaymentsEnabled: boolean;
+  /** Same staleness rule: shown in the cart, re-read fresh at checkout. */
+  deliveryOptions: DeliveryOption[];
+  /** For `takesOrders` (D-24). Same staleness rule. */
+  trialEndsAt: Date | null;
+  currentPeriodEnd: Date | null;
 };
 
 const storefrontCache = new Map<string, CacheEntry<StorefrontMerchant | null>>();
@@ -74,7 +101,14 @@ export async function getMerchantBySubdomain(
 
   const merchant = await prisma.merchant.findFirst({
     where: { storefront: { is: { subdomain } } },
-    select: { id: true, storefront: true },
+    select: {
+      id: true,
+      storefront: true,
+      storefrontPaymentsEnabled: true,
+      deliveryOptions: true,
+      trialEndsAt: true,
+      currentPeriodEnd: true,
+    },
   });
 
   const data: StorefrontMerchant | null = merchant?.storefront
@@ -95,10 +129,16 @@ export async function getMerchantBySubdomain(
         facebookUrl: merchant.storefront.facebookUrl,
         instagramUrl: merchant.storefront.instagramUrl,
         whatsappNumber: merchant.storefront.whatsappNumber,
+        returnsPolicy: merchant.storefront.returnsPolicy,
+        storefrontPaymentsEnabled: merchant.storefrontPaymentsEnabled === true,
+        deliveryOptions: merchant.deliveryOptions,
+        trialEndsAt: merchant.trialEndsAt,
+        currentPeriodEnd: merchant.currentPeriodEnd,
       }
     : null;
 
-  writeCache(storefrontCache, subdomain, data);
+  const closed = data != null && isClosed(data, new Date());
+  writeCache(storefrontCache, subdomain, data, closed ? CLOSED_CACHE_TTL_MS : CACHE_TTL_MS);
   return data;
 }
 
