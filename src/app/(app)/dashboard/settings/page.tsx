@@ -13,6 +13,7 @@ import {
   CheckoutAddonForm,
   HeroForm,
   LogoForm,
+  PaymentDetailsForm,
   PayoutForm,
   ReturnsPolicyForm,
   ShopDetailsForm,
@@ -87,6 +88,8 @@ export default async function SettingsPage() {
           {hasSubaccount && (
             <PayoutForm banks={banks} hasSubaccount current={currentPayout} />
           )}
+
+          <PaymentDetailsForm details={storefront.paymentDetails} />
 
           <DeliveryForm options={merchant.deliveryOptions} />
 

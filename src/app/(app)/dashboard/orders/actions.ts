@@ -213,6 +213,7 @@ export async function markOrderPaid(
         },
         data: {
           paymentStatus: "PAID",
+          paidAt: new Date(),
           status,
           reservedUntil: null,
           stockReserved: true,
@@ -229,6 +230,7 @@ export async function markOrderPaid(
       // rather than treating it as a redelivery.
       data: {
         paymentStatus: "PAID",
+        paidAt: new Date(),
         status,
         reservedUntil: null,
         paymentMethod,
@@ -437,6 +439,7 @@ export async function createManualOrder(
       status: markPaid ? "CONFIRMED" : "PENDING",
       source,
       paymentStatus: markPaid ? "PAID" : "UNPAID",
+      paidAt: markPaid ? new Date() : null,
       subtotal,
       total: addGhs(subtotal, deliveryFee ?? 0),
       deliveryFee,

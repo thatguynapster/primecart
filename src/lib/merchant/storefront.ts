@@ -175,6 +175,21 @@ export async function updateStorefrontReturnsPolicy(
   invalidateStorefront(subdomain);
 }
 
+/** How buyers pay the shop directly, shown on unpaid invoices. Null removes it. */
+export async function updateStorefrontPaymentDetails(
+  merchantId: string,
+  subdomain: string,
+  paymentDetails: string | null
+): Promise<void> {
+  await runEmbeddedUpdate({
+    collection: "Merchant",
+    filter: { _id: oid(merchantId) },
+    update: { $set: { "storefront.paymentDetails": paymentDetails } },
+  });
+
+  invalidateStorefront(subdomain);
+}
+
 /**
  * Switches a storefront on or off — the effect of a subscription lapsing or
  * reactivating (Phase 13). Same per-field write as the two functions above,

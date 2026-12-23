@@ -5,6 +5,7 @@ import { formatDeadline, formatGhs, isPast, timeLeftUntil } from "@/lib/format";
 import { isShopOffline } from "@/lib/billing/state";
 import { getMerchantBySubdomain } from "@/lib/merchant/lookup";
 import { deliveryAmountText, deliveryLine } from "@/lib/orders/delivery";
+import { documentKind } from "@/lib/orders/document";
 import { waMeLink } from "@/lib/phone";
 import { prisma } from "@/lib/prisma";
 import { PayNowButton } from "./pay-now";
@@ -79,6 +80,7 @@ export default async function OrderStatusPage({
     !isPaid && !isOpenUnpaid && !isExpired && !isCancelled;
 
   const delivery = deliveryLine(order);
+  const document = documentKind(order);
   const isPickup = order.deliveryKind === "PICKUP";
   const buyerNumber = order.shippingAddress?.phone ?? null;
   const storeWhatsapp = merchant.whatsappNumber
@@ -254,6 +256,15 @@ export default async function OrderStatusPage({
           </p>
         </div>
       </div>
+
+      {document && (
+        <Link
+          href={`/orders/${order.id}/invoice`}
+          className="mt-4 inline-block text-[13.5px] font-medium text-neutral-900 underline underline-offset-4"
+        >
+          {document === "RECEIPT" ? "View receipt" : "View invoice"}
+        </Link>
+      )}
 
       {order.shippingAddress && (
         <div className="mt-6">
