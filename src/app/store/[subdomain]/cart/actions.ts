@@ -1,6 +1,6 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 import { STOREFRONT_PAYMENT_HOLD_HOURS } from "@/lib/billing/plans";
 import { takesOrders } from "@/lib/billing/state";
@@ -10,6 +10,7 @@ import { getMerchantBySubdomain } from "@/lib/merchant/lookup";
 import { notifyBuyerOrderReceived, notifyNewOrder } from "@/lib/notifications/events";
 import { addGhs, chooseDelivery, type DeliveryOption } from "@/lib/orders/delivery";
 import { generateOrderNumber } from "@/lib/orders/order-number";
+import { TRAFFIC_COOKIE } from "@/lib/orders/traffic";
 import { validateCustomization } from "@/lib/products/customization";
 import { expireOrder } from "@/lib/orders/expire";
 import {
@@ -26,6 +27,7 @@ import {
 import { GHANA_WHATSAPP_ERROR, normalizeGhanaPhone } from "@/lib/phone";
 import { prisma } from "@/lib/prisma";
 import { clientIp, withinLimit } from "@/lib/rate-limit";
+import { decodeSignupSource } from "@/lib/signup-source";
 
 /**
  * Storefront checkout — two paths since D-18a.
@@ -333,11 +335,15 @@ export async function checkout(
   const subtotal = lineItems.reduce((sum, item) => sum + item.subtotal, 0);
   const total = addGhs(subtotal, delivery.fee);
 
+  // Which platform the buyer came from, set by the proxy. Reporting only.
+  const trafficSource = decodeSignupSource((await cookies()).get(TRAFFIC_COOKIE)?.value);
+
   const orderBase = {
     merchantId,
     orderNumber: generateOrderNumber(),
     status: "PENDING" as const,
     source: "STOREFRONT" as const,
+    trafficSource,
     paymentStatus: "UNPAID" as const,
     subtotal,
     total,

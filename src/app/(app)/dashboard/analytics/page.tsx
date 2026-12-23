@@ -9,6 +9,7 @@ import {
   CardHeading,
   Kicker,
 } from "@/components/dashboard/nocturne/ui";
+import { ShareLinks } from "@/components/dashboard/share-links";
 import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
 import { formatGhs } from "@/lib/format";
 import {
@@ -18,7 +19,9 @@ import {
   getOverviewKpis,
   getSalesReport,
   getStockValueByCategory,
+  getTrafficSplit,
 } from "@/lib/dashboard/queries";
+import { trafficLabel } from "@/lib/orders/traffic";
 import { requireDashboardMerchant } from "@/lib/billing/gate";
 import { SalesReport } from "./sales-report";
 
@@ -35,7 +38,7 @@ export default async function AnalyticsPage() {
   const merchant = await requireDashboardMerchant();
   const storefront = merchant.storefront!;
 
-  const [kpis, overviewKpis, daily, weekly, monthly, channels, categories, bestSellers] =
+  const [kpis, overviewKpis, daily, weekly, monthly, channels, categories, bestSellers, traffic] =
     await Promise.all([
       getAnalyticsKpis(merchant.id),
       getOverviewKpis(merchant.id),
@@ -45,6 +48,7 @@ export default async function AnalyticsPage() {
       getChannelSplit(merchant.id),
       getStockValueByCategory(merchant.id),
       getBestSellers(merchant.id, 8),
+      getTrafficSplit(merchant.id),
     ]);
 
   const bestSellerMax = Math.max(...bestSellers.map((item) => item.sold), 1);
@@ -132,10 +136,54 @@ export default async function AnalyticsPage() {
           </Card>
         </div>
 
+        <Card className="px-5 py-4.5">
+          <div className="mb-3">
+            <CardHeading>What brings buyers to your shop</CardHeading>
+          </div>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div>
+              {traffic.sources.length === 0 ? (
+                <p className="py-1.75 text-sm text-nk-neutral-500">
+                  No order has a known source yet. Share the links here, and
+                  orders from them will show up by platform.
+                </p>
+              ) : (
+                traffic.sources.map((item) => (
+                  <div key={item.source} className="flex items-center gap-3 py-1.75">
+                    <span className="w-32 flex-none truncate text-sm text-nk-neutral-300">
+                      {trafficLabel(item.source)}
+                    </span>
+                    <Bar value={item.share} />
+                    <span className="w-20 flex-none text-right text-xs text-nk-neutral-500">
+                      {item.orders} {item.orders === 1 ? "order" : "orders"}
+                    </span>
+                  </div>
+                ))
+              )}
+              {traffic.unknown > 0 && (
+                <p className="mt-2 text-xs text-nk-neutral-500">
+                  Source not known for {traffic.unknown}{" "}
+                  {traffic.unknown === 1 ? "order" : "orders"}: older orders, and
+                  buyers who used a plain link or typed your address.
+                </p>
+              )}
+            </div>
+            <div>
+              <p className="mb-3 text-sm text-nk-neutral-500">
+                Share your shop with a link made for each place.
+              </p>
+              <ShareLinks
+                url={getStorefrontOrigin(storefront.subdomain)}
+                message={`Shop ${storefront.businessName} online:`}
+              />
+            </div>
+          </div>
+        </Card>
+
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
           <Card className="px-5 py-4.5">
             <div className="mb-3">
-              <CardHeading>Where orders come from</CardHeading>
+              <CardHeading>How orders are placed</CardHeading>
             </div>
 
             {channels.map((channel) => (

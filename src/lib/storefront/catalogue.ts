@@ -1,6 +1,7 @@
 import type { Prisma, Product, ProductVariant } from "@prisma/client";
 import { cache } from "react";
 
+import { isObjectId } from "@/lib/db/object-id";
 import { prisma } from "@/lib/prisma";
 import { variantImages } from "@/lib/products/variants";
 
@@ -199,6 +200,7 @@ export async function getStorefrontProduct(
   merchantId: string,
   productId: string
 ): Promise<Product | null> {
+  if (!isObjectId(productId)) return null;
   const product = await prisma.product.findFirst({
     where: { merchantId, id: productId, isActive: true },
   });

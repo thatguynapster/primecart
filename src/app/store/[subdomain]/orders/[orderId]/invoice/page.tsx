@@ -17,6 +17,7 @@ import {
   showPaymentDetails,
 } from "@/lib/orders/document";
 import { waMeLink } from "@/lib/phone";
+import { isObjectId } from "@/lib/db/object-id";
 import { prisma } from "@/lib/prisma";
 import { PrintButton } from "./print-button";
 
@@ -36,6 +37,7 @@ export default async function OrderDocumentPage({
   params,
 }: PageProps<"/store/[subdomain]/orders/[orderId]/invoice">) {
   const { subdomain, orderId } = await params;
+  if (!isObjectId(orderId)) notFound();
 
   const merchant = await getMerchantBySubdomain(subdomain);
   if (!merchant) notFound();
@@ -122,7 +124,7 @@ export default async function OrderDocumentPage({
         </h1>
       </header>
 
-      <div className="mt-8 grid grid-cols-2 gap-6">
+      <div className="mt-8 grid grid-cols-[minmax(0,1fr)_auto] gap-6">
         <div className="min-w-0">
           <h2 className="text-[12.5px] text-neutral-500">
             {isReceipt ? "Received from" : "Billed to"}
@@ -261,7 +263,7 @@ function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <dt className="inline text-neutral-500">{label}: </dt>
-      <dd className="inline font-medium">{value}</dd>
+      <dd className="inline font-medium whitespace-nowrap">{value}</dd>
     </div>
   );
 }

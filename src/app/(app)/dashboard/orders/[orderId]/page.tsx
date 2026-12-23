@@ -18,6 +18,7 @@ import {
   documentWhatsappMessage,
 } from "@/lib/orders/document";
 import { getOrder } from "@/lib/orders/queries";
+import { trafficLabel } from "@/lib/orders/traffic";
 import {
   LEGACY_D16_FEE_CAP_PESEWAS,
   STOREFRONT_FEE_RATE,
@@ -180,6 +181,11 @@ export default async function OrderDetailPage({
           {formatRelativeDate(order.createdAt)}
         </span>{" "}
         · {titleCase(order.source)}
+        {order.trafficSource
+          ? `, from ${trafficLabel(order.trafficSource.source)}${
+              order.trafficSource.campaign ? ` (${order.trafficSource.campaign})` : ""
+            }`
+          : ""}
         {order.paymentStatus === "PAID" && order.paymentMethod
           ? ` · Paid by ${PAYMENT_METHOD_LABELS[order.paymentMethod] ?? titleCase(order.paymentMethod)}`
           : ""}
