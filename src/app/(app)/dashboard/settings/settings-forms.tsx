@@ -6,6 +6,7 @@ import { useFormStatus } from "react-dom";
 import { Field, FormError, inputClass } from "@/components/dashboard/fields";
 import { ImagePicker } from "@/components/dashboard/image-picker";
 import { GhanaPhoneInput } from "@/components/phone-input";
+import { MAX_PAYMENT_DETAILS } from "@/lib/merchant/payment-details";
 import { MAX_RETURNS_POLICY } from "@/lib/merchant/returns-policy";
 import type { PaystackBank, PaystackSubaccountDetails } from "@/lib/paystack";
 import {
@@ -16,6 +17,7 @@ import {
   removeLogo,
   updateBanner,
   updateHero,
+  updatePaymentDetails,
   updatePayoutDetails,
   updateReturnsPolicy,
   updateShopDetails,
@@ -689,6 +691,55 @@ export function PayoutForm({
         </div>
       </form>
     </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+/** For orders paid directly to the shop. Empty = invoices don't say how to pay. */
+export function PaymentDetailsForm({ details }: { details: string | null }) {
+  const [state, formAction] = useActionState<SettingsState, FormData>(
+    updatePaymentDetails,
+    {}
+  );
+  const id = useId();
+
+  return (
+    // React resets a form after its action; keep what was typed.
+    <form
+      action={formAction}
+      onReset={(event) => event.preventDefault()}
+      id="payment-details"
+      className="scroll-mt-20 space-y-5 rounded-md border border-nk-neutral-800 bg-nk-surface p-6 sm:p-8"
+    >
+      <div>
+        <h2 className="text-base font-medium tracking-tight">How buyers pay you</h2>
+        <p className="mt-2 text-sm leading-relaxed text-nk-neutral-400">
+          Your MoMo number or bank account, with the name on it. Buyers see it
+          on the invoice for an unpaid order. It isn&rsquo;t shown on orders
+          paid online through your shop, or once an order is paid.
+        </p>
+      </div>
+
+      <FormError message={state.error} />
+
+      <Field label="Payment details" htmlFor={id} hint="Optional">
+        <textarea
+          id={id}
+          name="paymentDetails"
+          rows={3}
+          maxLength={MAX_PAYMENT_DETAILS}
+          defaultValue={details ?? ""}
+          placeholder="MTN MoMo 024 400 0000, Ama Mensah"
+          className={inputClass}
+        />
+      </Field>
+
+      <div className="flex items-center gap-4">
+        <Saving label="Save payment details" />
+        <Saved at={state.savedAt} />
+      </div>
+    </form>
   );
 }
 

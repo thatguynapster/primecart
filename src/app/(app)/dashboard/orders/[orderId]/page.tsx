@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { TopBar } from "@/components/dashboard/nocturne/top-bar";
-import { Card } from "@/components/dashboard/nocturne/ui";
+import { Card, btnSecondary } from "@/components/dashboard/nocturne/ui";
 import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
 import { formatGhs, formatRelativeDate, isPast } from "@/lib/format";
 import { requireDashboardMerchant } from "@/lib/billing/gate";
@@ -12,6 +12,11 @@ import {
   deliveryFeeUnagreed,
   deliveryLine,
 } from "@/lib/orders/delivery";
+import {
+  PAYMENT_METHOD_LABELS,
+  documentKind,
+  documentWhatsappMessage,
+} from "@/lib/orders/document";
 import { getOrder } from "@/lib/orders/queries";
 import {
   LEGACY_D16_FEE_CAP_PESEWAS,
@@ -20,14 +25,6 @@ import {
 import { waMeLink } from "@/lib/phone";
 import { DeliveryFeeForm } from "./delivery-fee-form";
 import { OrderActions } from "./order-actions";
-
-const PAYMENT_METHOD_LABELS: Record<string, string> = {
-  PAYSTACK: "Paystack (online)",
-  MOMO: "MoMo",
-  CASH: "Cash",
-  BANK: "Bank transfer",
-  OTHER: "Other",
-};
 
 function titleCase(value: string): string {
   return value.charAt(0) + value.slice(1).toLowerCase();
@@ -124,6 +121,10 @@ export default async function OrderDetailPage({
           }
     : null;
 
+  // The buyer's invoice or receipt: the same public page for both sides.
+  const document = documentKind(order);
+  const documentUrl = `${storefrontOrderUrl}/invoice`;
+
   // DEV-6 (Phase 15), §A.6 — dashboard only. Lines with an unknown cost
   // (null costPrice) are simply left out, same rule the analytics coverage
   // figure follows: never guess a cost, never show a false 100% margin.
@@ -209,6 +210,42 @@ export default async function OrderDetailPage({
           whatsapp={whatsapp}
         />
       </div>
+
+      {/* Outside OrderActions, which renders nothing once no action is left:
+          a delivered order still needs its receipt. */}
+      {document && (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <a
+            href={documentUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={btnSecondary()}
+          >
+            {document === "RECEIPT" ? "View receipt" : "View invoice"}
+          </a>
+          {contactPhone && (
+            <a
+              href={waMeLink(
+                contactPhone,
+                documentWhatsappMessage({
+                  kind: document,
+                  customerName: contactName,
+                  orderNumber: order.orderNumber,
+                  storeName: storefront.businessName,
+                  url: documentUrl,
+                })
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={btnSecondary()}
+            >
+              {document === "RECEIPT"
+                ? "Send receipt on WhatsApp"
+                : "Send invoice on WhatsApp"}
+            </a>
+          )}
+        </div>
+      )}
 
       <Card className="mt-8 overflow-hidden">
         <div className="divide-y divide-nk-neutral-800">

@@ -157,6 +157,10 @@ type MerchantStorefront {
   // D-23: the merchant's own returns and refunds policy, plain text. Unset,
   // the storefront shows no policy page or links.
   returnsPolicy String?
+
+  // How buyers pay this shop directly (MoMo number, bank account), plain
+  // text. Shown only on unpaid invoices that aren't paid through Paystack.
+  paymentDetails String?
 }
 
 // ============================================
@@ -299,6 +303,9 @@ model Order {
   // "PAYSTACK" | "MOMO" | "CASH" | "BANK" | "OTHER". Optional — a merchant
   // can mark an order paid without saying how.
   paymentMethod  String?
+  // When the order was recorded as paid. Null on unpaid orders, and on orders
+  // paid before this field existed: show those without a date, never a guess.
+  paidAt         DateTime?
   // When the 30-minute payment reminder went to the buyer (claim marker).
   reminderSentAt DateTime?
 

@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { LAPSED_MESSAGE, isLapsed, isLocked } from "@/lib/billing/state";
 import { requireMerchant } from "@/lib/merchant/current";
 import { invalidateStorefront } from "@/lib/merchant/lookup";
+import { cleanPaymentDetails } from "@/lib/merchant/payment-details";
 import { cleanReturnsPolicy } from "@/lib/merchant/returns-policy";
 import {
   setStorefrontBannerImage,
@@ -15,6 +16,7 @@ import {
   updateStorefrontBanner,
   updateStorefrontBranding,
   updateStorefrontHero,
+  updateStorefrontPaymentDetails,
   updateStorefrontReturnsPolicy,
   updateStorefrontSocials,
 } from "@/lib/merchant/storefront";
@@ -509,6 +511,24 @@ export async function updatePayoutDetails(
 // ---------------------------------------------------------------------------
 
 const URL_LIKE = /^https?:\/\/.+/i;
+export async function updatePaymentDetails(
+  _prev: SettingsState,
+  formData: FormData
+): Promise<SettingsState> {
+  const merchant = await requireMerchant();
+  if (isLapsed(merchant)) return { error: LAPSED_MESSAGE };
+  const storefront = merchant.storefront;
+  if (!storefront) return { error: "Finish setting up your shop first." };
+
+  const result = cleanPaymentDetails(formData.get("paymentDetails"));
+  if (!result.ok) return { error: result.error };
+
+  await updateStorefrontPaymentDetails(merchant.id, storefront.subdomain, result.details);
+
+  revalidatePath("/dashboard/settings");
+  return { savedAt: Date.now() };
+}
+
 export async function updateReturnsPolicy(
   _prev: SettingsState,
   formData: FormData

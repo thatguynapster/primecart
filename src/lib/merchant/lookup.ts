@@ -78,6 +78,12 @@ export type StorefrontMerchant = {
   /** D-23: the shop's own returns and refunds policy. */
   returnsPolicy: string | null;
   /**
+   * How buyers pay the shop directly. Can be five minutes stale, and an old
+   * MoMo number sends money to the wrong place, so the invoice page reads it
+   * fresh instead. Never pass it to a client component.
+   */
+  paymentDetails: string | null;
+  /**
    * D-18a checkout add-on. Cached like everything here, so it can be up to
    * five minutes stale on another instance: only ever used for labels. The
    * checkout action re-reads it fresh before deciding anything.
@@ -130,6 +136,7 @@ export async function getMerchantBySubdomain(
         instagramUrl: merchant.storefront.instagramUrl,
         whatsappNumber: merchant.storefront.whatsappNumber,
         returnsPolicy: merchant.storefront.returnsPolicy,
+        paymentDetails: merchant.storefront.paymentDetails,
         storefrontPaymentsEnabled: merchant.storefrontPaymentsEnabled === true,
         deliveryOptions: merchant.deliveryOptions,
         trialEndsAt: merchant.trialEndsAt,

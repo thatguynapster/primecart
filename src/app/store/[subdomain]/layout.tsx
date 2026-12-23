@@ -83,9 +83,9 @@ export default async function StorefrontLayout({
   return (
     <div
       style={brandStyle(merchant.primaryColor)}
-      className="flex min-h-dvh flex-col bg-white text-neutral-900"
+      className="flex min-h-dvh flex-col bg-white text-neutral-900 print:block print:min-h-0"
     >
-      <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/90 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/90 backdrop-blur print:hidden">
         <div className="mx-auto flex h-16 max-w-5xl items-center gap-3 px-4 sm:px-6 justify-between">
           {offline ? (
             <div className="flex min-w-0 shrink-0 items-center gap-2.5">{brand}</div>
@@ -151,7 +151,7 @@ export default async function StorefrontLayout({
       </header>
 
       {closed && (
-        <p className="border-b border-neutral-200 bg-neutral-100 px-4 py-2.5 text-center text-[13.5px] text-neutral-700">
+        <p className="border-b border-neutral-200 bg-neutral-100 px-4 py-2.5 text-center text-[13.5px] text-neutral-700 print:hidden">
           {offline
             ? "This storefront is no longer active. You can still view your order."
             : `${merchant.businessName} isn\u2019t taking new orders right now.`}
@@ -166,7 +166,7 @@ export default async function StorefrontLayout({
           one link column (decided 2026-08-18): Shop/Company/Policy & Info
           cut, Categories kept and driven by what actually sells rather than
           a static list. */}
-      <footer className="relative overflow-hidden bg-neutral-950 text-neutral-300">
+      <footer className="relative overflow-hidden bg-neutral-950 text-neutral-300 print:hidden">
         <div className="relative mx-auto max-w-5xl px-4 pt-12 pb-40 sm:px-6 sm:pt-16 sm:pb-52">
           <div className="flex flex-wrap gap-10">
             <div className="min-w-0 flex-1">

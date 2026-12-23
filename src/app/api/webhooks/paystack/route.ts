@@ -94,6 +94,7 @@ async function settleFromPending(order: Order, reference: string): Promise<boole
     // reference is then recognisable as a duplicate.
     data: {
       paymentStatus: "PAID",
+      paidAt: new Date(),
       status: "CONFIRMED",
       reservedUntil: null,
       paymentRef: reference,
@@ -157,7 +158,12 @@ async function settleFromExpired(order: Order, reference: string): Promise<void>
     await prisma.order.updateMany({
       where: { id: order.id, paymentStatus: "UNPAID" },
       // status intentionally stays EXPIRED
-      data: { paymentStatus: "PAID", paymentRef: reference, paymentMethod: "PAYSTACK" },
+      data: {
+        paymentStatus: "PAID",
+        paidAt: new Date(),
+        paymentRef: reference,
+        paymentMethod: "PAYSTACK",
+      },
     });
 
     const email = await merchantEmail(order.merchantId);
@@ -177,6 +183,7 @@ async function settleFromExpired(order: Order, reference: string): Promise<void>
     data: {
       status: "CONFIRMED",
       paymentStatus: "PAID",
+      paidAt: new Date(),
       reservedUntil: null,
       stockReserved: true,
       paymentRef: reference,
@@ -304,7 +311,12 @@ async function confirmPaidOrder(reference: string, amountPesewas?: number | stri
   );
   await prisma.order.updateMany({
     where: { id: order.id, paymentStatus: "UNPAID" },
-    data: { paymentStatus: "PAID", paymentRef: reference, paymentMethod: "PAYSTACK" },
+    data: {
+      paymentStatus: "PAID",
+      paidAt: new Date(),
+      paymentRef: reference,
+      paymentMethod: "PAYSTACK",
+    },
   });
 
   const email = await merchantEmail(order.merchantId);
