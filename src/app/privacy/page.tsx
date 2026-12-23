@@ -18,7 +18,7 @@ export default function PrivacyPage() {
   const email = supportEmail();
 
   return (
-    <LegalPage title="Privacy Policy" updated="3 December 2026">
+    <LegalPage title="Privacy Policy" updated="23 December 2026">
       <p>
         PrimeCart is software for shops in Ghana: a tool for inventory, orders, profit and customer records, plus an online storefront. This policy explains what personal data we handle, why, and what you can ask us to do about it. It follows Ghana&rsquo;s Data Protection Act, 2012 (Act 843).
       </p>
@@ -67,7 +67,7 @@ export default function PrivacyPage() {
         <li><strong>To stop fake orders:</strong> a scrambled form of your phone number and IP address, kept for up to about a day.</li>
         <li><strong>Server logs:</strong> our hosting provider records requests, such as IP address, browser type and the page asked for, to run and protect the service.</li>
         <li><strong>In your browser:</strong> your cart is kept on your own device until you order or clear it.</li>
-        <li><strong>Cookies:</strong> those needed for merchants to sign in, stay secure and use the dashboard. If you reach our site through one of our campaign links (for example, from a WhatsApp status), we also keep a cookie naming that link for up to 30 days, and save it on your account if you open a shop, so we know which posts bring merchants in. It holds no personal details. We don&rsquo;t use advertising cookies.</li>
+        <li><strong>Cookies:</strong> those needed for merchants to sign in, stay secure and use the dashboard. If you reach our site through one of our campaign links (for example, from a WhatsApp status), we also keep a cookie naming that link for up to 30 days, and save it on your account if you open a shop, so we know which posts bring merchants in. If you reach a shop from a link or a site such as WhatsApp or Instagram, we keep a cookie naming that site for up to 30 days, and save it on any order you place, so the shop knows where its buyers come from. Neither cookie holds personal details. We don&rsquo;t use advertising cookies.</li>
         <li><strong>On our home page only:</strong> Microsoft Clarity and Contentsquare record how visitors use the page, such as clicks, scrolling, and the device and browser, using their own cookies, so we can make the page clearer. They don&rsquo;t run on the dashboard or on any shop.</li>
       </ul>
 

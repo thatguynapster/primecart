@@ -266,6 +266,10 @@ model Order {
   orderNumber String
   status      OrderStatus @default(PENDING)
   source      OrderSource @default(MANUAL)
+  // The platform that brought a storefront buyer in, from the link they opened
+  // (src/lib/orders/traffic.ts). Null = not known, and always null on orders
+  // the merchant typed in.
+  trafficSource TrafficSource?
 
   paymentStatus PaymentStatus @default(UNPAID)
   paymentRef    String?
@@ -449,6 +453,11 @@ type SignupSource {
   campaign String?
   // When they opened their shop.
   savedAt  DateTime
+}
+
+type TrafficSource {
+  source   String // e.g. whatsapp, instagram
+  campaign String?
 }
 
 enum OrderSource {

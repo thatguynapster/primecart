@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { isObjectId } from "@/lib/db/object-id";
 import { formatDeadline, formatGhs, isPast, timeLeftUntil } from "@/lib/format";
 import { isShopOffline } from "@/lib/billing/state";
 import { getMerchantBySubdomain } from "@/lib/merchant/lookup";
@@ -42,6 +43,7 @@ export default async function OrderStatusPage({
   searchParams,
 }: PageProps<"/store/[subdomain]/orders/[orderId]">) {
   const { subdomain, orderId } = await params;
+  if (!isObjectId(orderId)) notFound();
   const query = await searchParams;
 
   const merchant = await getMerchantBySubdomain(subdomain);

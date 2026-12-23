@@ -285,7 +285,14 @@ function viewFilter(view: SavedView): Record<string, unknown> {
 		case "storefront":
 			return { source: "STOREFRONT" };
 		case "whatsapp":
-			return { source: "WHATSAPP" };
+			// Typed in as a WhatsApp sale, or placed on the shop from a link
+			// shared there.
+			return {
+				$or: [
+					{ source: "WHATSAPP" },
+					{ "trafficSource.source": { $in: ["whatsapp", "whatsapp_status"] } }
+				]
+			};
 		// Task 10.8: a late Paystack payment that arrived after its order's
 		// reservation had already expired. Recorded as paid, but never advanced,
 		// since the stock it needs is not guaranteed to still exist — see the
@@ -302,6 +309,8 @@ export type OrderRow = {
 	orderNumber: string;
 	customer: string;
 	channel: string;
+	/** The platform a storefront buyer came from, when known. */
+	trafficSource: string | null;
 	status: string;
 	paymentStatus: string;
 	/** D-18c: false = checkout-off order whose stock isn't taken yet. */
@@ -326,6 +335,7 @@ export async function listOrders(
 			orderNumber: string;
 			customerName?: string;
 			source: string;
+			trafficSource?: { source: string } | null;
 			status: string;
 			paymentStatus: string;
 			stockReserved?: boolean | null;
@@ -352,6 +362,7 @@ export async function listOrders(
 				$project: {
 					orderNumber: 1,
 					source: 1,
+					trafficSource: 1,
 					status: 1,
 					paymentStatus: 1,
 					stockReserved: 1,
@@ -378,6 +389,7 @@ export async function listOrders(
 			orderNumber: row.orderNumber,
 			customer: row.customerName ?? "Guest",
 			channel: row.source,
+			trafficSource: row.trafficSource?.source ?? null,
 			status: row.status,
 			paymentStatus: row.paymentStatus,
 			stockReserved: row.stockReserved ?? null,
@@ -814,6 +826,47 @@ export async function getChannelSplit(
 		const orders = bySource.get(key) ?? 0;
 		return { name, orders, share: total > 0 ? orders / total : 0 };
 	});
+}
+
+export type TrafficSplit = {
+	/** Most orders first. `share` is of the orders whose source is known. */
+	sources: { source: string; orders: number; share: number }[];
+	unknown: number;
+};
+
+/**
+ * Which platforms the shop's own orders came from, over 12 months. Cancelled
+ * and expired orders are left out: they brought no sale.
+ */
+export async function getTrafficSplit(merchantId: string): Promise<TrafficSplit> {
+	const rows = await aggregate<{ _id: string | null; orders: number }>("Order", [
+		{
+			$match: {
+				merchantId: oid(merchantId),
+				source: "STOREFRONT",
+				status: { $nin: ["CANCELLED", "EXPIRED"] },
+				createdAt: { $gte: isoDate(daysAgo(365)) }
+			}
+		},
+		{
+			$group: {
+				_id: { $ifNull: ["$trafficSource.source", null] },
+				orders: { $sum: 1 }
+			}
+		},
+		{ $sort: { orders: -1, _id: 1 } }
+	]);
+
+	const known = rows.filter((row) => row._id !== null);
+	const total = known.reduce((sum, row) => sum + row.orders, 0);
+	return {
+		sources: known.map((row) => ({
+			source: row._id!,
+			orders: row.orders,
+			share: row.orders / total
+		})),
+		unknown: rows.find((row) => row._id === null)?.orders ?? 0
+	};
 }
 
 export type CategoryStock = { name: string; units: number; value: number };

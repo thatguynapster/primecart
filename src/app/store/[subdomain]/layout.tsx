@@ -10,6 +10,7 @@ import { notFound } from "next/navigation";
 
 import { isShopOffline, takesOrders } from "@/lib/billing/state";
 import { getMerchantBySubdomain } from "@/lib/merchant/lookup";
+import { waMeLink } from "@/lib/phone";
 import { brandStyle } from "@/lib/storefront/brand";
 import { getBestSellingCategories } from "@/lib/storefront/bestsellers";
 import { listStorefrontCategories } from "@/lib/storefront/catalogue";
@@ -208,7 +209,7 @@ export default async function StorefrontLayout({
                   )}
                   {merchant.whatsappNumber && (
                     <a
-                      href={`https://wa.me/${merchant.whatsappNumber.replace(/[^0-9]/g, "")}`}
+                      href={waMeLink(merchant.whatsappNumber)}
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label="WhatsApp"

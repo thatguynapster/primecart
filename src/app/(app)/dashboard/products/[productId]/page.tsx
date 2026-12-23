@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { TopBar } from "@/components/dashboard/nocturne/top-bar";
+import { Card, CardHeading } from "@/components/dashboard/nocturne/ui";
+import { ShareLinks } from "@/components/dashboard/share-links";
 import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
 import { requireDashboardMerchant } from "@/lib/billing/gate";
 import { getProduct, listCategories } from "@/lib/products/queries";
@@ -80,6 +82,19 @@ export default async function ProductDetailPage({
             Your product is saved, but its photos couldn&rsquo;t be uploaded.
             Please add them again below.
           </p>
+        )}
+        {product.isActive && (
+          <Card className="p-6">
+            <CardHeading>Share this product</CardHeading>
+            <p className="mt-1.5 mb-4 text-sm text-nk-neutral-500">
+              Use the link made for each place, and orders will show where the
+              buyer came from.
+            </p>
+            <ShareLinks
+              url={`${getStorefrontOrigin(storefront.subdomain)}/products/${product.id}`}
+              message={`${product.name} from ${storefront.businessName}:`}
+            />
+          </Card>
         )}
         <ProductImages
           productId={product.id}

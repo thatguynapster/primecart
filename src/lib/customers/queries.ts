@@ -1,5 +1,6 @@
 import type { Customer, Order } from "@prisma/client";
 
+import { isObjectId } from "@/lib/db/object-id";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -15,6 +16,7 @@ export async function getCustomer(
   merchantId: string,
   customerId: string
 ): Promise<Customer | null> {
+  if (!isObjectId(customerId)) return null;
   return prisma.customer.findFirst({
     where: { merchantId, id: customerId },
   });

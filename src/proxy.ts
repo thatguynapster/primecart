@@ -5,6 +5,7 @@ import { BILLING_SEEN_COOKIE, BILLING_SEEN_SECONDS } from "@/lib/billing/seen-co
 import { isOffline } from "@/lib/billing/status";
 import { getSubdomain } from "@/lib/domain";
 import { getMerchantBySubdomain } from "@/lib/merchant/lookup";
+import { TRAFFIC_COOKIE, TRAFFIC_MAX_AGE, trafficFromVisit } from "@/lib/orders/traffic";
 import {
   SIGNUP_SOURCE_COOKIE,
   SIGNUP_SOURCE_MAX_AGE,
@@ -105,9 +106,12 @@ export default clerkMiddleware(async (auth, req) => {
       });
     }
 
-    return NextResponse.rewrite(
-      new URL(`/store/${subdomain}${url.pathname}${url.search}`, req.url),
-      { request: { headers: requestHeaders } }
+    return rememberTrafficSource(
+      req,
+      NextResponse.rewrite(
+        new URL(`/store/${subdomain}${url.pathname}${url.search}`, req.url),
+        { request: { headers: requestHeaders } }
+      )
     );
   }
 
@@ -156,6 +160,28 @@ function rememberSignupSource(req: NextRequest, response: NextResponse): NextRes
       sameSite: "lax",
       path: "/",
       maxAge: SIGNUP_SOURCE_MAX_AGE,
+    });
+  }
+  return response;
+}
+
+/**
+ * A buyer arriving at a shop from WhatsApp, Instagram and so on: remember which
+ * until they order (src/lib/orders/traffic.ts). The latest one wins. Order
+ * pages don't count: a buyer opening the order link the shop sent them has
+ * already bought.
+ */
+function rememberTrafficSource(req: NextRequest, response: NextResponse): NextResponse {
+  const { pathname, protocol, searchParams } = req.nextUrl;
+  if (req.method !== "GET" || pathname.startsWith("/orders/")) return response;
+  const found = trafficFromVisit(searchParams, req.headers.get("referer"));
+  if (found) {
+    response.cookies.set(TRAFFIC_COOKIE, encodeSignupSource(found), {
+      httpOnly: true,
+      secure: protocol === "https:",
+      sameSite: "lax",
+      path: "/",
+      maxAge: TRAFFIC_MAX_AGE,
     });
   }
   return response;

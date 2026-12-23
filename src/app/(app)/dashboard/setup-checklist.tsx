@@ -12,6 +12,7 @@ import {
   btnSecondary,
 } from "@/components/dashboard/nocturne/ui";
 import type { ChecklistStep, ChecklistStepId } from "@/lib/onboarding/checklist";
+import { taggedLink } from "@/lib/orders/traffic";
 import { hideSetupChecklist, markShopShared } from "./setup-actions";
 
 const COPY: Record<ChecklistStepId, { title: string; body: string }> = {
@@ -65,7 +66,7 @@ export function SetupChecklist({
     delivery: { href: "/dashboard/settings#delivery", label: "Set areas" },
   };
   const shareHref = `https://wa.me/?text=${encodeURIComponent(
-    `Shop ${shopName} online: ${shopUrl}`
+    `Shop ${shopName} online: ${taggedLink(shopUrl, "whatsapp")}`
   )}`;
 
   // Recording the share must never get in the way of sharing.

@@ -10,6 +10,7 @@ import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
 import { formatGhs, formatRelativeDate } from "@/lib/format";
 import { listOrders, type SavedView } from "@/lib/dashboard/queries";
 import { requireDashboardMerchant } from "@/lib/billing/gate";
+import { trafficLabel } from "@/lib/orders/traffic";
 
 export const metadata = { title: "Orders — PrimeCart" };
 
@@ -181,6 +182,11 @@ export default async function OrdersPage({
                       </td>
                       <td className="hidden px-3 py-2.75 md:px-4 text-nk-neutral-500 md:table-cell">
                         {titleCase(order.channel)}
+                        {order.trafficSource && (
+                          <span className="block text-xs text-nk-neutral-400">
+                            from {trafficLabel(order.trafficSource)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-2.75 md:px-4">
                         {isAwaitingConfirmation(order) ? (

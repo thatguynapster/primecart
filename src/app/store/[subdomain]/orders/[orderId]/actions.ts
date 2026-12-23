@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 
+import { isObjectId } from "@/lib/db/object-id";
 import { getStorefrontOrigin } from "@/lib/domain";
 import { getMerchantBySubdomain } from "@/lib/merchant/lookup";
 import { initializeTransaction, PaystackError } from "@/lib/paystack";
@@ -30,6 +31,7 @@ export async function startOrderPayment(
   const storefront = await getMerchantBySubdomain(subdomain);
   if (!storefront) return { error: "This store could not be found." };
 
+  if (!isObjectId(orderId)) return { error: "This order could not be found." };
   const order = await prisma.order.findFirst({
     where: { merchantId: storefront.id, id: orderId },
     include: { customer: true },
