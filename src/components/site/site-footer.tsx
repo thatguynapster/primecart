@@ -1,6 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 
+import { SALES_CHAT_URL } from "@/components/site/whatsapp-chat";
+
 export function SiteFooter() {
   return (
     <footer className="border-t border-neutral-200 bg-[#F5F5F4]">
@@ -32,6 +34,14 @@ export function SiteFooter() {
           <Link href="/terms" className="hover:text-neutral-900">
             Terms
           </Link>
+          <a
+            href={SALES_CHAT_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-neutral-900"
+          >
+            WhatsApp us
+          </a>
           <Link href="/sign-in" className="hover:text-neutral-900">
             Sign in
           </Link>
