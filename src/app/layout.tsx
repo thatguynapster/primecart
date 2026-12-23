@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Archivo, Geist, Geist_Mono, Inter } from "next/font/google";
+import { getSiteOrigin } from "@/lib/domain";
+import { SITE_OPEN_GRAPH } from "@/lib/site-preview";
 import "./globals.css";
 
 // Body and UI. Bound to --font-sans, which globals.css expects.
@@ -30,10 +32,23 @@ const inter = Inter({
   weight: ["400", "500", "600"],
 });
 
+const title = "PrimeCart — stock, orders and your own shop link";
+const description =
+  "Keep inventory, orders and an online storefront in one place. Built for shops in Ghana. GHS 89/month, everything included. 14-day free trial. Online checkout optional: 3% per order, payment fees included.";
+
+// The card image is ./opengraph-image.tsx. Shops replace all of this with their
+// own (store/[subdomain]/layout.tsx).
 export const metadata: Metadata = {
-  title: "PrimeCart — stock, orders and your own shop link",
-  description:
-    "Keep inventory, orders and an online storefront in one place. Built for shops in Ghana. GHS 89/month, everything included. 14-day free trial. Online checkout optional: 3% per order, payment fees included.",
+  metadataBase: new URL(getSiteOrigin()),
+  title,
+  description,
+  openGraph: {
+    ...SITE_OPEN_GRAPH,
+    url: "/",
+    title,
+    description: "Stock, orders and your own shop link, in one place. Built for shops in Ghana. GHS 89 a month, 14 days free.",
+  },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

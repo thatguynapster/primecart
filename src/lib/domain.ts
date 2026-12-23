@@ -55,6 +55,17 @@ export function getStorefrontOrigin(subdomain: string): string {
 	return `${isLocal ? "http" : "https"}://${subdomain}.${configured}`;
 }
 
+/**
+ * The marketing site's public address, for link previews. Production serves it
+ * at www (the bare domain redirects there); dev and local use the root domain.
+ */
+export function getSiteOrigin(): string {
+	const configured = process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? "primecart.app";
+	return configured === DEFAULT_ROOT_DOMAIN
+		? `https://www.${DEFAULT_ROOT_DOMAIN}`
+		: getDashboardOrigin();
+}
+
 /** Root-domain origin — where the dashboard lives. Same rules as above, no subdomain. */
 export function getDashboardOrigin(): string {
 	const configured = process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? "primecart.app";
