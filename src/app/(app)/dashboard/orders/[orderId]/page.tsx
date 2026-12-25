@@ -6,7 +6,7 @@ import { Card, btnSecondary } from "@/components/dashboard/nocturne/ui";
 import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
 import { formatGhs, formatRelativeDate, isPast } from "@/lib/format";
 import { requireDashboardMerchant } from "@/lib/billing/gate";
-import { newOrderWhatsappMessage } from "@/lib/notifications/events";
+import { newOrderWhatsappMessage } from "@/lib/notifications/templates";
 import {
   deliveryAmountText,
   deliveryFeeUnagreed,

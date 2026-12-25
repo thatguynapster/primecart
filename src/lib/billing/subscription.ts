@@ -8,6 +8,10 @@ import {
   quoteCovers,
 } from "@/lib/billing/plans";
 import { invalidateStorefront } from "@/lib/merchant/lookup";
+import {
+  notifySubscriptionNeedsReview,
+  notifySubscriptionReceived,
+} from "@/lib/notifications/events";
 import { PaystackError, metadataOf, verifyTransaction } from "@/lib/paystack";
 import { prisma } from "@/lib/prisma";
 
@@ -63,10 +67,19 @@ const APPLICABLE = ["PENDING", "FAILED", "SUPERSEDED"];
 
 async function markReview(reference: string, why: string): Promise<ApplyOutcome> {
   console.error(`Subscription payment ${reference}: NOT applied, needs review — ${why}`);
-  await prisma.subscriptionPayment.updateMany({
+  const flagged = await prisma.subscriptionPayment.updateMany({
     where: { reference, status: { in: APPLICABLE } },
     data: { status: "REVIEW" },
   });
+  // Only the call that flagged it, so the webhook and the billing page don't
+  // both send one.
+  if (flagged.count > 0) {
+    await notifySubscriptionNeedsReview({
+      reference,
+      reason: why,
+      merchantId: merchantIdOfReference(reference),
+    });
+  }
   return "review";
 }
 
@@ -209,6 +222,11 @@ export async function verifyAndApplySubscriptionPayment(
     console.error(
       `Subscription payment ${reference}: claimed but could not extend merchant ${merchant.id}. Needs manual fix.`
     );
+    await notifySubscriptionNeedsReview({
+      reference,
+      reason: "paid and matched, but the plan could not be extended",
+      merchantId: merchant.id,
+    });
     return "review";
   }
 
@@ -226,5 +244,12 @@ export async function verifyAndApplySubscriptionPayment(
     `Subscription payment ${reference}: applied ${interval} for merchant ${merchant.id}, ` +
       `${period.periodStart.toISOString()} -> ${period.periodEnd.toISOString()}`
   );
+  // Only the run that applied it gets here.
+  await notifySubscriptionReceived({
+    merchantEmail: merchant.email,
+    amount: record.amount,
+    interval,
+    periodEnd: period.periodEnd,
+  });
   return "applied";
 }

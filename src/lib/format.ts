@@ -45,6 +45,15 @@ export function formatLongDate(date: Date): string {
 	}).format(date);
 }
 
+/** "16 Feb" in Accra time, for dates close enough not to need a year. */
+export function formatShortDate(date: Date): string {
+	return new Intl.DateTimeFormat("en-GB", {
+		day: "numeric",
+		month: "short",
+		timeZone: "Africa/Accra"
+	}).format(date);
+}
+
 /** "3 hours", "40 minutes" until `date`; "" once it has passed. */
 export function timeLeftUntil(date: Date): string {
 	const minutes = Math.floor((date.getTime() - Date.now()) / 60_000);

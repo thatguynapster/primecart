@@ -291,7 +291,7 @@ check((await dst.collection("Merchant").countDocuments()) === (await src.collect
   const makeDue = () => queue.updateMany({}, { $set: { nextAttemptAt: new Date(0) } });
   const quiet = console.error;
   console.error = () => {};
-  await sendEmail({ to: "m@x.test", subject: "New order", html: "<p>hi</p>" });
+  await sendEmail({ to: "m@x.test", subject: "New order", html: "<p>hi</p>", text: "hi", replyTo: "help@x.test", fromName: "Aura via PrimeCart" });
   check((await queue.countDocuments()) === 1, "a failed email is queued, and the caller doesn't fail");
   await retryQueuedEmails();
   check((await queue.findOne()).failures === 1, "not retried before it's due");
@@ -303,6 +303,11 @@ check((await dst.collection("Merchant").countDocuments()) === (await src.collect
   const { idempotencyKey } = await queue.findOne();
   await Promise.all([retryQueuedEmails(), retryQueuedEmails()]);
   check(received.length === 1 && received[0].key === idempotencyKey && (await queue.countDocuments()) === 0, "delivered once by overlapping cron runs, then removed");
+  check(received[0].text === "hi" && received[0].reply_to === "help@x.test" && received[0].from.startsWith('"Aura via PrimeCart" <'), "a retried email keeps its text, reply address and sender name");
+  // Queued by the previous release, which didn't save those three.
+  await queue.insertOne({ to: "m@x.test", subject: "Old", html: "<p>old</p>", idempotencyKey: "old", failures: 1, nextAttemptAt: new Date(0), createdAt: new Date() });
+  await retryQueuedEmails();
+  check(received.length === 2 && received[1].subject === "Old", "an email queued before those fields existed still sends");
   up = false;
   await sendEmail({ to: "m@x.test", subject: "New order", html: "<p>hi</p>" });
   for (let i = 0; i < 5; i += 1) {
@@ -311,6 +316,24 @@ check((await dst.collection("Merchant").countDocuments()) === (await src.collect
   }
   console.error = quiet;
   check((await queue.countDocuments()) === 0, "given up and removed after the last retry");
+
+  // Payment reminder, on an order created the way checkout creates it: the
+  // reminderSentAt field is missing, not null.
+  up = true;
+  received.length = 0;
+  const reminded = await prisma.merchant.create({ data: { clerkUserId: "r1", email: "r1@x.test", name: "R", storefront: { subdomain: "remind", businessName: "Remind" } } });
+  const remindBuyer = await prisma.customer.create({ data: { merchantId: reminded.id, name: "B", email: "b@x.test" } });
+  await prisma.order.create({
+    data: {
+      merchantId: reminded.id, customerId: remindBuyer.id, orderNumber: "R1", source: "STOREFRONT", subtotal: 10, total: 10,
+      lineItems: [{ productId: "p", variantId: "v", productName: "Tee", variantName: "L", price: 10, quantity: 1, subtotal: 10 }],
+      paymentMethod: "PAYSTACK", stockReserved: true, reservedUntil: new Date(Date.now() + 3_600_000), createdAt: new Date(Date.now() - 3_600_000),
+    },
+  });
+  const { sendPaymentReminders } = await import("../src/lib/orders/reminders.ts");
+  await Promise.all([sendPaymentReminders(), sendPaymentReminders()]);
+  await sendPaymentReminders();
+  check(received.length === 1 && received[0].to === "b@x.test", `an unpaid order gets one payment reminder (got ${received.length})`);
 
   // Delivery fees: documents from before the fields existed, and revenue.
   const oldMerchant = new ObjectId();

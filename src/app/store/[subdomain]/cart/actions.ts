@@ -7,7 +7,7 @@ import { takesOrders } from "@/lib/billing/state";
 import { findOrCreateCustomer } from "@/lib/customers/find-or-create";
 import { getStorefrontOrigin } from "@/lib/domain";
 import { getMerchantBySubdomain } from "@/lib/merchant/lookup";
-import { notifyBuyerOrderReceived, notifyNewOrder } from "@/lib/notifications/events";
+import { emailShop, notifyBuyerOrderReceived, notifyNewOrder } from "@/lib/notifications/events";
 import { addGhs, chooseDelivery, type DeliveryOption } from "@/lib/orders/delivery";
 import { generateOrderNumber } from "@/lib/orders/order-number";
 import { TRAFFIC_COOKIE } from "@/lib/orders/traffic";
@@ -391,26 +391,15 @@ export async function checkout(
     await Promise.all([
       notifyNewOrder({
         merchantEmail: merchant.email,
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        customerName: name,
-        total: order.total,
+        order,
+        shopName: storefront.businessName,
         paid: false,
-        buyerWhatsapp: phone,
-        storeName: storefront.businessName,
-        delivery: order,
-        lines: lineItems,
       }),
       notifyBuyerOrderReceived({
         buyerEmail: email,
-        storeName: storefront.businessName,
-        storeWhatsapp: storefront.whatsappNumber,
-        orderId: order.id,
-        orderNumber: order.orderNumber,
+        order,
+        shop: emailShop(storefront),
         orderUrl,
-        total: order.total,
-        delivery: order,
-        lines: lineItems,
       }),
     ]);
 

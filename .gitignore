@@ -42,3 +42,6 @@ certificates
 /bak
 # clerk configuration (can include secrets)
 /.clerk/
+
+# npm run email:preview
+/email-preview.html

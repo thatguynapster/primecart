@@ -1,6 +1,6 @@
 import { PAYMENT_REMINDER_MINUTES } from "@/lib/billing/plans";
 import { getStorefrontOrigin } from "@/lib/domain";
-import { notifyPaymentReminder } from "@/lib/notifications/events";
+import { emailShop, notifyPaymentReminder } from "@/lib/notifications/events";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -12,11 +12,19 @@ import { prisma } from "@/lib/prisma";
  * merchantId-first by design.
  *
  * Claim-then-send: `reminderSentAt` is set by an updateMany that only matches
- * while it's still null, so two overlapping cron runs can't both send. A
+ * while it's still empty, so two overlapping cron runs can't both send. A
  * failed send is not retried. The buyer can still pay from the order page,
  * and the merchant has a WhatsApp payment-link button.
  */
 const BATCH = 100;
+
+/**
+ * A new order has no `reminderSentAt` field at all, and on MongoDB Prisma's
+ * `null` filter only matches a stored null. Both have to be asked for.
+ */
+const NOT_REMINDED = {
+  OR: [{ reminderSentAt: null }, { reminderSentAt: { isSet: false } }],
+};
 
 export async function sendPaymentReminders(): Promise<{ reminded: number }> {
   const now = new Date();
@@ -29,7 +37,7 @@ export async function sendPaymentReminders(): Promise<{ reminded: number }> {
       reservedUntil: { gt: now },
       stockReserved: true,
       paymentMethod: "PAYSTACK",
-      reminderSentAt: null,
+      ...NOT_REMINDED,
       createdAt: { lt: placedBefore },
     },
     include: { customer: true },
@@ -40,7 +48,7 @@ export async function sendPaymentReminders(): Promise<{ reminded: number }> {
 
   for (const order of due) {
     const claimed = await prisma.order.updateMany({
-      where: { id: order.id, reminderSentAt: null },
+      where: { id: order.id, ...NOT_REMINDED },
       data: { reminderSentAt: now },
     });
     if (claimed.count === 0) continue;
@@ -57,11 +65,9 @@ export async function sendPaymentReminders(): Promise<{ reminded: number }> {
 
     await notifyPaymentReminder({
       buyerEmail: email,
-      storeName: storefront.businessName,
-      orderId: order.id,
-      orderNumber: order.orderNumber,
+      shop: emailShop(storefront),
+      order,
       orderUrl: `${getStorefrontOrigin(storefront.subdomain)}/orders/${order.id}`,
-      total: order.total,
       reservedUntil: order.reservedUntil,
     });
     reminded += 1;
