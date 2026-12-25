@@ -1,3 +1,4 @@
+import { nextPeriodStart, parseInterval, pricePesewas } from "@/lib/billing/plans";
 import { getBillingState } from "@/lib/billing/state";
 import { reminderFor } from "@/lib/billing/reminder-due";
 import { daysLeft, lastAccessEnd } from "@/lib/billing/status";
@@ -45,11 +46,20 @@ export async function sendBillingReminders(): Promise<{ sent: number }> {
     })) as { nModified?: number };
     if (!claimed.nModified) continue;
 
+    // The price they'd pay today: their usual interval, or monthly if they
+    // have never paid, with any founding discount.
+    const interval = parseInterval(merchant.billingInterval) ?? "MONTHLY";
+
     await notifyBillingReminder({
       merchantEmail: merchant.email,
       kind: due.kind,
       date: due.date,
       daysLeft: daysLeft(due.date, now),
+      trial: merchant.currentPeriodEnd == null,
+      price: {
+        interval,
+        pesewas: pricePesewas(merchant, interval, nextPeriodStart(merchant, now)),
+      },
     });
     sent += 1;
   }

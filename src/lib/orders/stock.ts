@@ -140,20 +140,28 @@ export async function reserveStock(
   // Collected while reserving, sent only after every line succeeds — an
   // order that fails partway through rolls its stock back, and a low-stock
   // email for stock that was never actually taken would be a false alarm.
-  const lowStockAlerts: {
-    productId: string;
-    productName: string;
-    variantName: string;
-    newStock: number;
-    lowStockThreshold: number;
-  }[] = [];
+  // Keyed by variant: two lines can share one (different engravings), and the
+  // email must be sent once, with the stock left after both.
+  const lowStockAlerts = new Map<
+    string,
+    {
+      productId: string;
+      productName: string;
+      variantName: string;
+      newStock: number;
+      lowStockThreshold: number;
+    }
+  >();
+  const taken = new Map<string, number>();
 
   const reserved: StockLine[] = [];
   try {
     for (const line of lines) {
       const product = productById.get(line.productId)!;
       const variant = product.variants.find((v) => v.id === line.variantId)!;
-      const newStock = variant.stock - line.quantity;
+      const takenNow = (taken.get(line.variantId) ?? 0) + line.quantity;
+      taken.set(line.variantId, takenNow);
+      const newStock = variant.stock - takenNow;
 
       // Once-per-crossing dedupe (docs/NOTIFICATIONS.md): only alert the
       // first time a sale leaves stock at or below the threshold, not on
@@ -185,7 +193,7 @@ export async function reserveStock(
       reserved.push(line);
 
       if (crossing) {
-        lowStockAlerts.push({
+        lowStockAlerts.set(line.variantId, {
           productId: product.id,
           productName: product.name,
           variantName: variant.name,
@@ -209,11 +217,11 @@ export async function reserveStock(
     );
   }
 
-  if (lowStockAlerts.length > 0) {
+  if (lowStockAlerts.size > 0) {
     const merchant = await prisma.merchant.findUnique({ where: { id: merchantId } });
     if (merchant) {
       await Promise.all(
-        lowStockAlerts.map((alert) =>
+        [...lowStockAlerts.values()].map((alert) =>
           notifyLowStock({
             merchantEmail: merchant.email,
             productId: alert.productId,

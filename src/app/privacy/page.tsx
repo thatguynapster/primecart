@@ -1,6 +1,7 @@
 import Link from "next/link";
 
-import { BusinessDetails, LegalPage, supportEmail } from "@/components/site/legal-page";
+import { BusinessDetails, LegalPage } from "@/components/site/legal-page";
+import { supportEmail } from "@/lib/legal";
 import { sitePagePreview } from "@/lib/site-preview";
 
 export const metadata = sitePagePreview(

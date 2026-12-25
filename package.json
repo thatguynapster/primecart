@@ -9,6 +9,7 @@
 		"start": "next start",
 		"lint": "eslint",
 		"test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.mjs\"",
+		"email:preview": "node --env-file-if-exists=.env scripts/preview-emails.mjs",
 		"env:check": "node --env-file=.env.prod scripts/check-production-env.mjs --local",
 		"test:db": "node scripts/test-db-scripts.mjs",
 		"db:push": "prisma db push && node prisma/indexes.mjs",

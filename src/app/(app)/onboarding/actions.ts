@@ -5,8 +5,10 @@ import { redirect } from "next/navigation";
 
 import { TRIAL_DAYS, addDays } from "@/lib/billing/plans";
 import { TERMS_VERSION } from "@/lib/legal";
+import { getStorefrontOrigin } from "@/lib/domain";
 import { requireMerchant } from "@/lib/merchant/current";
 import { invalidateStorefront } from "@/lib/merchant/lookup";
+import { notifyWelcome } from "@/lib/notifications/events";
 import { GHANA_WHATSAPP_ERROR, normalizeGhanaPhone } from "@/lib/phone";
 import { prisma } from "@/lib/prisma";
 import { SIGNUP_SOURCE_COOKIE, decodeSignupSource } from "@/lib/signup-source";
@@ -136,6 +138,15 @@ export async function completeOnboarding(
   // without this the new shop 404s for up to five minutes (task 3.11).
   invalidateStorefront(subdomain);
   cookieStore.delete(SIGNUP_SOURCE_COOKIE);
+
+  // Only the first time a shop opens, not if this form is ever sent again.
+  if (!merchant.storefront) {
+    await notifyWelcome({
+      merchantEmail: merchant.email,
+      shopName: businessName,
+      shopUrl: getStorefrontOrigin(subdomain),
+    });
+  }
 
   redirect("/dashboard");
 }

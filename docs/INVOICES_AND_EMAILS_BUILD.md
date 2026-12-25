@@ -146,19 +146,19 @@ There are 13 templates plus a plain error alert to you. All 13 share one frame (
 
 ### Monday 28: frame and missing pieces
 
-- [ ] Split building from sending: `src/lib/notifications/templates.ts` returns `{ subject, html, text }` for each email, with no sending or database code. `events.ts` keeps the sending.
-- [ ] Two frames, `merchantFrame` and `buyerFrame`: full HTML document, 600px maximum width, table-based layout with inline styles, 16px text, hidden preview line, footer. Use `brand.ts` to pick readable text on the shop's colour.
-- [ ] Always show the shop name as text. Shop logos are usually WebP, which some email apps don't show, so don't rely on the logo.
-- [ ] One main button per email. A second action is a text link below it. Add a plain-text version of every email.
-- [ ] `resend.ts`: accept `text`, `replyTo` and `fromName`. Add the same three optional fields to `QueuedEmail` and use them on retry, or a retried email loses its sender name and reply address. Strip quotes, angle brackets and line breaks from the shop name before using it as a sender.
-- [ ] One shared items block: quantity, name, variant, custom text, line total, then delivery and total. Use it in both new-order emails, the order received email, the reminder and the new payment received email.
-- [ ] Lay the amounts out so anyone can add them up: amounts lined up on the right, unit price shown when the quantity is more than 1 ("2 × GH₵120.00"), then **Items subtotal**, **Delivery**, **Total**. For the preview order that reads 330, 30, 360. Use the saved `order.subtotal` and `order.total`; don't recalculate them in the email.
-- [ ] When the delivery fee isn't agreed yet (`deliveryFeeUnagreed`), say "Total before delivery" in every order email. Today the buyer's email says only "Total", and the merchant's shows the bare amount.
-- [ ] Paid new-order email: add the buyer's WhatsApp number and a link to message them.
-- [ ] **New: subscription payment needs checking.** Send it to `ADMIN_NOTIFICATION_EMAIL` from `markReview` in `src/lib/billing/subscription.ts`, only when the update changed a row, with the reference and reason.
-- [ ] **New: payment received, to the buyer.** Send it from `settleFromPending` and the success path of `settleFromExpired` in the Paystack webhook, after the claim succeeds. Include the items, total and a "View receipt" button to the part 1 page. Skip it if the order has no email.
-- [ ] **New: subscription payment received.** Amount, plan and "Your plan now runs until [date]". Send it only from the run that marks the payment `SUCCESS`, because the webhook and the billing page can both reach that code.
-- [ ] **New: welcome.** Sent once, when onboarding finishes. Shop link, then one button: "Add your first product".
+- [x] Split building from sending: `src/lib/notifications/templates.ts` returns `{ subject, html, text }` for each email, with no sending or database code. `events.ts` keeps the sending.
+- [x] Two frames, `merchantFrame` and `buyerFrame`: full HTML document, 600px maximum width, table-based layout with inline styles, 16px text, hidden preview line, footer. Use `brand.ts` to pick readable text on the shop's colour.
+- [x] Always show the shop name as text. Shop logos are usually WebP, which some email apps don't show, so don't rely on the logo.
+- [x] One main button per email. A second action is a text link below it. Add a plain-text version of every email.
+- [x] `resend.ts`: accept `text`, `replyTo` and `fromName`. Add the same three optional fields to `QueuedEmail` and use them on retry, or a retried email loses its sender name and reply address. Strip quotes, angle brackets and line breaks from the shop name before using it as a sender.
+- [x] One shared items block: quantity, name, variant, custom text, line total, then delivery and total. Use it in both new-order emails, the order received email, the reminder and the new payment received email.
+- [x] Lay the amounts out so anyone can add them up: amounts lined up on the right, unit price shown when the quantity is more than 1 ("2 × GH₵120.00"), then **Items subtotal**, **Delivery**, **Total**. For the preview order that reads 330, 30, 360. Use the saved `order.subtotal` and `order.total`; don't recalculate them in the email.
+- [x] When the delivery fee isn't agreed yet (`deliveryFeeUnagreed`), say "Total before delivery" in every order email. Today the buyer's email says only "Total", and the merchant's shows the bare amount.
+- [x] Paid new-order email: add the buyer's WhatsApp number and a link to message them.
+- [x] **New: subscription payment needs checking.** Send it to `ADMIN_NOTIFICATION_EMAIL` from `markReview` in `src/lib/billing/subscription.ts`, only when the update changed a row, with the reference and reason.
+- [x] **New: payment received, to the buyer.** Send it from `settleFromPending` and the success path of `settleFromExpired` in the Paystack webhook, after the claim succeeds. Include the items, total and a "View receipt" button to the part 1 page. Skip it if the order has no email.
+- [x] **New: subscription payment received.** Amount, plan and "Your plan now runs until [date]". Send it only from the run that marks the payment `SUCCESS`, because the webhook and the billing page can both reach that code.
+- [x] **New: welcome.** Sent once, when onboarding finishes. Shop link, then one button: "Add your first product".
 
 ### Tuesday 29: wording and testing
 
@@ -173,16 +173,16 @@ Write for a busy seller on a phone: what happened, then what to do. Use short se
 | Low stock | Subject: "Only 3 left: Custom Tee (Black / L)". Text: "You asked us to tell you when it reaches 5." Handle 0 as "Sold out" |
 | Plan expired | "Your plan ended on 25 Dec. Your shop is still open, but not for long." Then a list: "1 Jan: your shop stops taking new orders" and "4 Jan: your shop page goes offline". Then: "You can still handle existing orders." |
 
-- [ ] The low-stock number has a default of 5, so say "You asked us" only if the merchant changed it. Otherwise: "We alert you when it reaches 5."
-- [ ] Reminder emails: show the price that merchant will pay, using `pricePesewas`, so a merchant with a discount sees their own price, not the list price.
-- [ ] A dev-only script that writes every template to one HTML page, using sample data: long shop name, `<script>` in a name, 10 items, custom text, delivery not agreed, pickup.
-- [ ] Test the amounts: in every order email, line totals add up to the subtotal, and subtotal plus delivery equals the total. Cover a delivery fee, free delivery, pickup, delivery not agreed, and custom text with a surcharge.
-- [ ] Tests: every template has a subject, HTML and text; names are escaped in the HTML; no `costPrice` or `platformFee` anywhere.
+- [x] The low-stock number has a default of 5, so say "You asked us" only if the merchant changed it. Otherwise: "We alert you when it reaches 5."
+- [x] Reminder emails: show the price that merchant will pay, using `pricePesewas`, so a merchant with a discount sees their own price, not the list price.
+- [x] A dev-only script that writes every template to one HTML page, using sample data: long shop name, `<script>` in a name, 10 items, custom text, delivery not agreed, pickup.
+- [x] Test the amounts: in every order email, line totals add up to the subtotal, and subtotal plus delivery equals the total. Cover a delivery fee, free delivery, pickup, delivery not agreed, and custom text with a surcharge.
+- [x] Tests: every template has a subject, HTML and text; names are escaped in the HTML; no `costPrice` or `platformFee` anywhere.
 - [ ] Send every template to a real inbox. Check Gmail on Android, Gmail on the web, and Mail on iPhone, in light and dark mode. Tap every button.
 - [ ] Place one checkout-off order and one Paystack test order on dev. Each email arrives once, including after the webhook is sent again.
 - [ ] Check they don't land in spam. Confirm SPF, DKIM and DMARC are set for `primecart.app` (in `docs/PRODUCTION_DEPLOY.md`).
 - [ ] Confirm `ADMIN_NOTIFICATION_EMAIL`, `SUPPORT_EMAIL` and `NOTIFICATIONS_FROM_EMAIL` are set in production.
-- [ ] Update `docs/NOTIFICATIONS.md`, which still says buyers get no emails.
+- [x] Update `docs/NOTIFICATIONS.md`, which still says buyers get no emails.
 
 ### Sending limit
 

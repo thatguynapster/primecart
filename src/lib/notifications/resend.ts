@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Resend } from "resend";
 
 import { nextAttemptAt } from "@/lib/notifications/backoff";
+import { senderAddress } from "@/lib/notifications/sender";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -40,12 +41,27 @@ function fromAddress(): string {
   return process.env.NOTIFICATIONS_FROM_EMAIL || "PrimeCart <onboarding@resend.dev>";
 }
 
-type Email = { to: string; subject: string; html: string };
+export type Email = {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string | null;
+  replyTo?: string | null;
+  /** Shown as the sender. The address itself is always ours. */
+  fromName?: string | null;
+};
 
 /** Sends once, or throws. The key stops a retry being delivered twice. */
 async function deliver(email: Email, idempotencyKey: string): Promise<void> {
   const { error } = await resend().emails.send(
-    { from: fromAddress(), to: email.to, subject: email.subject, html: email.html },
+    {
+      from: senderAddress(fromAddress(), email.fromName),
+      to: email.to,
+      subject: email.subject,
+      html: email.html,
+      ...(email.text && { text: email.text }),
+      ...(email.replyTo && { replyTo: email.replyTo }),
+    },
     { idempotencyKey }
   );
 
@@ -66,6 +82,9 @@ export async function sendEmail(email: Email): Promise<void> {
         to: email.to,
         subject: email.subject,
         html: email.html,
+        text: email.text,
+        replyTo: email.replyTo,
+        fromName: email.fromName,
         idempotencyKey: key,
         failures: 1,
         nextAttemptAt: nextAttemptAt(1, new Date())!,

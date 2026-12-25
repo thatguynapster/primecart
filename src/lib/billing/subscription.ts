@@ -8,6 +8,11 @@ import {
   quoteCovers,
 } from "@/lib/billing/plans";
 import { invalidateStorefront } from "@/lib/merchant/lookup";
+import {
+  notifySubscriptionNeedsReview,
+  notifySubscriptionReceived,
+} from "@/lib/notifications/events";
+import { paymentCovers } from "@/lib/payment-amount";
 import { PaystackError, metadataOf, verifyTransaction } from "@/lib/paystack";
 import { prisma } from "@/lib/prisma";
 
@@ -63,10 +68,19 @@ const APPLICABLE = ["PENDING", "FAILED", "SUPERSEDED"];
 
 async function markReview(reference: string, why: string): Promise<ApplyOutcome> {
   console.error(`Subscription payment ${reference}: NOT applied, needs review — ${why}`);
-  await prisma.subscriptionPayment.updateMany({
+  const flagged = await prisma.subscriptionPayment.updateMany({
     where: { reference, status: { in: APPLICABLE } },
     data: { status: "REVIEW" },
   });
+  // Only the call that flagged it, so the webhook and the billing page don't
+  // both send one.
+  if (flagged.count > 0) {
+    await notifySubscriptionNeedsReview({
+      reference,
+      reason: why,
+      merchantId: merchantIdOfReference(reference),
+    });
+  }
   return "review";
 }
 
@@ -141,16 +155,14 @@ export async function verifyAndApplySubscriptionPayment(
   const meta = metadataOf(tx.metadata);
   const interval = parseInterval(meta.interval);
   const quotedPesewas = Number(meta.quotedPesewas);
-  const paidPesewas = Number(tx.amount);
 
   if (meta.type !== "subscription") return markReview(reference, "metadata.type is not subscription");
   if (meta.merchantId !== refMerchantId) return markReview(reference, "metadata.merchantId doesn't match the reference");
   if (!interval) return markReview(reference, `unknown interval ${String(meta.interval)}`);
   if (tx.currency !== "GHS") return markReview(reference, `currency ${tx.currency}`);
   if (!Number.isInteger(quotedPesewas) || quotedPesewas <= 0) return markReview(reference, "no quote in metadata");
-  // Number(): the amount can arrive as a string (found live on orders).
-  if (paidPesewas !== quotedPesewas) {
-    return markReview(reference, `paid ${paidPesewas} but quoted ${quotedPesewas}`);
+  if (!paymentCovers(tx, quotedPesewas)) {
+    return markReview(reference, `paid ${tx.amount} but quoted ${quotedPesewas}`);
   }
 
   const merchant: Merchant | null = await prisma.merchant.findUnique({
@@ -209,6 +221,11 @@ export async function verifyAndApplySubscriptionPayment(
     console.error(
       `Subscription payment ${reference}: claimed but could not extend merchant ${merchant.id}. Needs manual fix.`
     );
+    await notifySubscriptionNeedsReview({
+      reference,
+      reason: "paid and matched, but the plan could not be extended",
+      merchantId: merchant.id,
+    });
     return "review";
   }
 
@@ -226,5 +243,12 @@ export async function verifyAndApplySubscriptionPayment(
     `Subscription payment ${reference}: applied ${interval} for merchant ${merchant.id}, ` +
       `${period.periodStart.toISOString()} -> ${period.periodEnd.toISOString()}`
   );
+  // Only the run that applied it gets here.
+  await notifySubscriptionReceived({
+    merchantEmail: merchant.email,
+    amount: record.amount,
+    interval,
+    periodEnd: period.periodEnd,
+  });
   return "applied";
 }

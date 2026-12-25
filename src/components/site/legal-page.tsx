@@ -2,15 +2,7 @@ import type { ReactNode } from "react";
 
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
-import { BUSINESS } from "@/lib/legal";
-
-/**
- * Where people write to PrimeCart about their data or their account. Set
- * SUPPORT_EMAIL in Vercel; the mailbox must exist before these pages go live.
- */
-export function supportEmail(): string {
-  return process.env.SUPPORT_EMAIL || "support@primecart.app";
-}
+import { BUSINESS, supportEmail } from "@/lib/legal";
 
 /** Who we are and how to reach us, for the end of /terms and /privacy. */
 export function BusinessDetails() {

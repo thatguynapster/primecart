@@ -379,6 +379,10 @@ model QueuedEmail {
   to             String
   subject        String
   html           String
+  // Optional: emails queued before Dec 2026 have none of these.
+  text           String?
+  replyTo        String?
+  fromName       String?
   idempotencyKey String
   failures       Int
   nextAttemptAt  DateTime

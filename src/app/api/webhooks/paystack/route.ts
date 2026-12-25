@@ -2,12 +2,20 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { Order } from "@prisma/client";
 
-import { notifyNeedsReview, notifyNewOrder } from "@/lib/notifications/events";
+import {
+  emailShop,
+  notifyBuyerPaymentReceived,
+  notifyNeedsReview,
+  notifyNewOrder,
+} from "@/lib/notifications/events";
+import type { ReviewReason } from "@/lib/notifications/templates";
 import {
   SUBSCRIPTION_REFERENCE_PREFIX,
   verifyAndApplySubscriptionPayment,
 } from "@/lib/billing/subscription";
+import { getStorefrontOrigin } from "@/lib/domain";
 import { OversellError, reserveStock, restoreStock } from "@/lib/orders/stock";
+import { paymentCovers, type PaidTransaction } from "@/lib/payment-amount";
 import { metadataOf } from "@/lib/paystack";
 import { prisma } from "@/lib/prisma";
 
@@ -42,7 +50,7 @@ type PaystackEvent = {
     status?: string;
     // Typed loosely on purpose: JSON.parse gives no runtime guarantee this
     // matches the number the docs and the transaction-verify API imply.
-    // Coerced with Number() at the one place it's compared (confirmPaidOrder).
+    // Coerced with Number() where it's compared (paymentCovers).
     amount?: number | string;
     currency?: string;
     channel?: string;
@@ -59,24 +67,66 @@ type PaystackEvent = {
  */
 const STOREFRONT_REFERENCE = /^PCART-([0-9a-f]{24})(?:-[0-9]+)?$/;
 
-/** Best-effort merchant email lookup — never lets a lookup failure block settlement. */
-async function merchantEmail(merchantId: string): Promise<string | null> {
-  const merchant = await prisma.merchant.findUnique({ where: { id: merchantId } });
-  return merchant?.email ?? null;
+/**
+ * Tells the merchant and the buyer an order was paid. Call only after winning
+ * the claim that marked it paid, so each email goes once.
+ *
+ * The payment is already recorded by then, so nothing here may throw: a
+ * failure would make Paystack resend a webhook that has nothing left to do.
+ */
+async function announcePaid(order: Order): Promise<void> {
+  try {
+    const [merchant, customer] = await Promise.all([
+      prisma.merchant.findUnique({
+        where: { id: order.merchantId },
+        select: { email: true, storefront: true },
+      }),
+      order.customerId
+        ? prisma.customer.findUnique({ where: { id: order.customerId }, select: { email: true } })
+        : null,
+    ]);
+    const storefront = merchant?.storefront;
+    if (!storefront) return;
+
+    await Promise.all([
+      notifyNewOrder({
+        merchantEmail: merchant.email,
+        order,
+        shopName: storefront.businessName,
+        paid: true,
+      }),
+      customer?.email
+        ? notifyBuyerPaymentReceived({
+            buyerEmail: customer.email,
+            order,
+            shop: emailShop(storefront),
+            receiptUrl: `${getStorefrontOrigin(storefront.subdomain)}/orders/${order.id}/invoice`,
+          })
+        : null,
+    ]);
+  } catch (error) {
+    console.error(`Order ${order.id}: paid, but its emails could not be prepared:`, error);
+  }
 }
 
-function customerNameOf(order: Order): string {
-  return order.shippingAddress?.name ?? "Guest";
-}
-
-/** DEV-7 (Phase 15), §B.7 — shared by both notifyNewOrder call sites below. */
-function notificationLinesOf(order: Order) {
-  return order.lineItems.map((item) => ({
-    productName: item.productName,
-    variantName: item.variantName,
-    customization: item.customization,
-    customizationLabel: item.customizationLabel,
-  }));
+/** Tells the merchant money arrived for an order that needs them to look. */
+async function askForReview(order: Order, reason: ReviewReason): Promise<void> {
+  try {
+    const merchant = await prisma.merchant.findUnique({
+      where: { id: order.merchantId },
+      select: { email: true },
+    });
+    if (!merchant) return;
+    await notifyNeedsReview({
+      merchantEmail: merchant.email,
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      customerName: order.shippingAddress?.name ?? "Guest",
+      reason,
+    });
+  } catch (error) {
+    console.error(`Order ${order.id}: needs review, but the email could not be prepared:`, error);
+  }
 }
 
 /**
@@ -102,21 +152,7 @@ async function settleFromPending(order: Order, reference: string): Promise<boole
     },
   });
 
-  if (claimed.count > 0) {
-    const email = await merchantEmail(order.merchantId);
-    if (email) {
-      await notifyNewOrder({
-        merchantEmail: email,
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        customerName: customerNameOf(order),
-        total: order.total,
-        paid: true,
-        delivery: order,
-        lines: notificationLinesOf(order),
-      });
-    }
-  }
+  if (claimed.count > 0) await announcePaid(order);
 
   return claimed.count > 0;
 }
@@ -155,7 +191,7 @@ async function settleFromExpired(order: Order, reference: string): Promise<void>
         `and the stock is no longer available (${error.message}). Payment is ` +
         `recorded; the order needs manual review to fulfil or refund.`
     );
-    await prisma.order.updateMany({
+    const recorded = await prisma.order.updateMany({
       where: { id: order.id, paymentStatus: "UNPAID" },
       // status intentionally stays EXPIRED
       data: {
@@ -166,15 +202,7 @@ async function settleFromExpired(order: Order, reference: string): Promise<void>
       },
     });
 
-    const email = await merchantEmail(order.merchantId);
-    if (email) {
-      await notifyNeedsReview({
-        merchantEmail: email,
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        reason: "its reservation had already expired and the stock is no longer available. The order needs manual review to fulfil or refund.",
-      });
-    }
+    if (recorded.count > 0) await askForReview(order, { kind: "sold-out" });
     return;
   }
 
@@ -202,19 +230,7 @@ async function settleFromExpired(order: Order, reference: string): Promise<void>
     return;
   }
 
-  const email = await merchantEmail(order.merchantId);
-  if (email) {
-    await notifyNewOrder({
-      merchantEmail: email,
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      customerName: customerNameOf(order),
-      total: order.total,
-      paid: true,
-      delivery: order,
-      lines: notificationLinesOf(order),
-    });
-  }
+  await announcePaid(order);
 }
 
 /**
@@ -236,7 +252,7 @@ async function findOrderForReference(reference: string): Promise<Order | null> {
   return prisma.order.findFirst({ where: { id: match[1], source: "STOREFRONT" } });
 }
 
-async function confirmPaidOrder(reference: string, amountPesewas?: number | string) {
+async function confirmPaidOrder(reference: string, paid: PaidTransaction) {
   const order = await findOrderForReference(reference);
   if (!order) {
     console.error(`Paystack webhook: no order for reference ${reference}`);
@@ -255,35 +271,19 @@ async function confirmPaidOrder(reference: string, amountPesewas?: number | stri
       `Order ${order.id}: duplicate payment — reference ${reference} arrived ` +
         `but the order is already ${order.paymentStatus} (paymentRef ${order.paymentRef}).`
     );
-    const email = await merchantEmail(order.merchantId);
-    if (email) {
-      await notifyNeedsReview({
-        merchantEmail: email,
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        reason: `it had already been paid, so this looks like a duplicate payment (Paystack reference ${reference}). Check your payouts, and refund the extra payment to the buyer.`,
-      });
-    }
+    await askForReview(order, { kind: "paid-twice", reference });
     return;
   }
 
-  if (amountPesewas !== undefined) {
-    const expected = Math.round(order.total * 100);
-    // Number() rather than a strict ===: verified live that a genuine Paystack
-    // webhook delivery can carry `amount` as a numeric string even though the
-    // transaction-verify REST API returns the same field as a number for the
-    // identical transaction — a real production bug found via the pre-deploy
-    // smoke test, not a hypothetical. A strict number comparison silently
-    // treated every real payment as a mismatch and never confirmed the order.
-    const actual = Number(amountPesewas);
-    if (expected !== actual) {
-      // Flag for a human rather than confirm a payment for the wrong amount.
-      console.error(
-        `Paystack webhook: amount mismatch for order ${order.id}. ` +
-          `Expected ${expected}, got ${amountPesewas} (typeof ${typeof amountPesewas}).`
-      );
-      return;
-    }
+  const expected = Math.round(order.total * 100);
+  if (!paymentCovers(paid, expected)) {
+    // Our links always ask for order.total, so this is not a normal payment.
+    // Never confirm an order for it.
+    console.error(
+      `Paystack webhook: ${reference} does not cover order ${order.id}. ` +
+        `Expected ${expected} GHS pesewas, got ${paid.amount} ${paid.currency}.`
+    );
+    return;
   }
 
   if (order.status === "PENDING") {
@@ -293,7 +293,7 @@ async function confirmPaidOrder(reference: string, amountPesewas?: number | stri
     // re-check what the order actually is now rather than give up.
     const refreshed = await prisma.order.findUnique({ where: { id: order.id } });
     if (!refreshed || refreshed.paymentStatus !== "UNPAID") return;
-    return confirmPaidOrder(reference, amountPesewas); // one re-dispatch, on fresh state
+    return confirmPaidOrder(reference, paid); // one re-dispatch, on fresh state
   }
 
   if (order.status === "EXPIRED") {
@@ -309,7 +309,7 @@ async function confirmPaidOrder(reference: string, amountPesewas?: number | stri
     `Order ${order.id}: payment confirmed while status was ${order.status}. ` +
       `Flagging paymentStatus only — needs manual review.`
   );
-  await prisma.order.updateMany({
+  const recorded = await prisma.order.updateMany({
     where: { id: order.id, paymentStatus: "UNPAID" },
     data: {
       paymentStatus: "PAID",
@@ -319,13 +319,9 @@ async function confirmPaidOrder(reference: string, amountPesewas?: number | stri
     },
   });
 
-  const email = await merchantEmail(order.merchantId);
-  if (email) {
-    await notifyNeedsReview({
-      merchantEmail: email,
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      reason: `it arrived while the order's status was ${order.status.toLowerCase()}, which shouldn't normally happen. Please check it.`,
+  if (recorded.count > 0) {
+    await askForReview(order, {
+      kind: order.status === "CANCELLED" ? "cancelled" : "unexpected",
     });
   }
 }
@@ -401,7 +397,7 @@ export async function POST(request: Request) {
       const outcome = await verifyAndApplySubscriptionPayment(event.data.reference);
       console.log(`Paystack webhook: subscription ${event.data.reference} -> ${outcome}`);
     } else {
-      await confirmPaidOrder(event.data.reference, event.data.amount);
+      await confirmPaidOrder(event.data.reference, event.data);
     }
   }
 

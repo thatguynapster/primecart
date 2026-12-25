@@ -1,4 +1,32 @@
-# Platform notifications (Resend) — proposal
+# Platform emails (Resend)
+
+**Current as of 2026-12-25** (Phase 19, part 2). The original v1 proposal is kept below for its reasoning.
+
+| Email | Goes to | Sent when | Sent once because |
+| --- | --- | --- | --- |
+| New order, not paid | Merchant | A checkout-off order is placed | Sent from checkout itself |
+| Order received | Buyer | Same moment | Same |
+| New order, paid | Merchant | Paystack confirms the payment | Only the webhook run that marks the order paid |
+| Payment received | Buyer, if the order has an email | Same moment | Same |
+| Payment reminder | Buyer | About 30 minutes after an unpaid checkout-on order | `Order.reminderSentAt` |
+| Payment needs review | Merchant | Paid late and sold out, paid twice, or paid after cancelling | The run that records the payment. A resent webhook for a second payment sends it again |
+| Low stock | Merchant | A sale takes an option to its low-stock number | `ProductVariant.lowStockAlertedAt` |
+| Trial and plan reminders | Merchant | Daily cron | `Merchant.billingReminderKeys` |
+| Subscription payment received | Merchant | Their payment extends the plan | Only the run that applies it |
+| Welcome | Merchant | Their shop first opens | Only when there was no shop before |
+| Subscription payment needs checking | `ADMIN_NOTIFICATION_EMAIL` | A subscription payment doesn't match, or the plan couldn't be extended | Only the run that flags it |
+| Dormant shops | `ADMIN_NOTIFICATION_EMAIL` | Weekly cron | One cron run |
+| Server error | `ADMIN_NOTIFICATION_EMAIL` | Unhandled error | One per route per hour |
+
+- **Code:** `src/lib/notifications/`. `templates.ts` has the wording, `frame.ts` the layout and escaping, `events.ts` the sending, `resend.ts` delivery and retries.
+- **Buyer emails** carry the shop's name and colour and come from "[Shop] via PrimeCart". They have no reply address, because the merchant's sign-up email is private.
+- **Merchant emails** come from PrimeCart, and replies go to `SUPPORT_EMAIL`.
+- **See them all:** `npm run email:preview`. To get one of each in your own inbox: `npm run email:preview -- --send you@example.com`.
+- **Not sent:** shipped and delivered updates. Sellers handle those on WhatsApp.
+
+---
+
+## The v1 proposal (August 2026, history)
 
 **Status: built and verified live (2026-08-16).** Decisions already made with the owner are marked **Decided**; everything else is open.
 

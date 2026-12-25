@@ -13,6 +13,15 @@ export const BUSINESS = {
 } as const;
 
 /**
+ * Where people write to PrimeCart about their data or their account, and where
+ * replies to merchant emails go. Set SUPPORT_EMAIL in Vercel; the mailbox must
+ * exist.
+ */
+export function supportEmail(): string {
+  return process.env.SUPPORT_EMAIL || "support@primecart.app";
+}
+
+/**
  * The Terms' version: the date they last changed (ISO, so it sorts). Stored
  * with each merchant's acceptance. Change it, and the date on /terms with it,
  * whenever the Terms change.
