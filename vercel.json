@@ -4,7 +4,7 @@
 		"deploymentEnabled": {
 			"main": true,
 			"feat/v2": true,
-			"*": false
+			"**": false
 		}
 	}
 }
