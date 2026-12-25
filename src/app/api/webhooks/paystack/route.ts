@@ -15,6 +15,7 @@ import {
 } from "@/lib/billing/subscription";
 import { getStorefrontOrigin } from "@/lib/domain";
 import { OversellError, reserveStock, restoreStock } from "@/lib/orders/stock";
+import { paymentCovers, type PaidTransaction } from "@/lib/payment-amount";
 import { metadataOf } from "@/lib/paystack";
 import { prisma } from "@/lib/prisma";
 
@@ -49,7 +50,7 @@ type PaystackEvent = {
     status?: string;
     // Typed loosely on purpose: JSON.parse gives no runtime guarantee this
     // matches the number the docs and the transaction-verify API imply.
-    // Coerced with Number() at the one place it's compared (confirmPaidOrder).
+    // Coerced with Number() where it's compared (paymentCovers).
     amount?: number | string;
     currency?: string;
     channel?: string;
@@ -251,7 +252,7 @@ async function findOrderForReference(reference: string): Promise<Order | null> {
   return prisma.order.findFirst({ where: { id: match[1], source: "STOREFRONT" } });
 }
 
-async function confirmPaidOrder(reference: string, amountPesewas?: number | string) {
+async function confirmPaidOrder(reference: string, paid: PaidTransaction) {
   const order = await findOrderForReference(reference);
   if (!order) {
     console.error(`Paystack webhook: no order for reference ${reference}`);
@@ -274,23 +275,15 @@ async function confirmPaidOrder(reference: string, amountPesewas?: number | stri
     return;
   }
 
-  if (amountPesewas !== undefined) {
-    const expected = Math.round(order.total * 100);
-    // Number() rather than a strict ===: verified live that a genuine Paystack
-    // webhook delivery can carry `amount` as a numeric string even though the
-    // transaction-verify REST API returns the same field as a number for the
-    // identical transaction — a real production bug found via the pre-deploy
-    // smoke test, not a hypothetical. A strict number comparison silently
-    // treated every real payment as a mismatch and never confirmed the order.
-    const actual = Number(amountPesewas);
-    if (expected !== actual) {
-      // Flag for a human rather than confirm a payment for the wrong amount.
-      console.error(
-        `Paystack webhook: amount mismatch for order ${order.id}. ` +
-          `Expected ${expected}, got ${amountPesewas} (typeof ${typeof amountPesewas}).`
-      );
-      return;
-    }
+  const expected = Math.round(order.total * 100);
+  if (!paymentCovers(paid, expected)) {
+    // Our links always ask for order.total, so this is not a normal payment.
+    // Never confirm an order for it.
+    console.error(
+      `Paystack webhook: ${reference} does not cover order ${order.id}. ` +
+        `Expected ${expected} GHS pesewas, got ${paid.amount} ${paid.currency}.`
+    );
+    return;
   }
 
   if (order.status === "PENDING") {
@@ -300,7 +293,7 @@ async function confirmPaidOrder(reference: string, amountPesewas?: number | stri
     // re-check what the order actually is now rather than give up.
     const refreshed = await prisma.order.findUnique({ where: { id: order.id } });
     if (!refreshed || refreshed.paymentStatus !== "UNPAID") return;
-    return confirmPaidOrder(reference, amountPesewas); // one re-dispatch, on fresh state
+    return confirmPaidOrder(reference, paid); // one re-dispatch, on fresh state
   }
 
   if (order.status === "EXPIRED") {
@@ -404,7 +397,7 @@ export async function POST(request: Request) {
       const outcome = await verifyAndApplySubscriptionPayment(event.data.reference);
       console.log(`Paystack webhook: subscription ${event.data.reference} -> ${outcome}`);
     } else {
-      await confirmPaidOrder(event.data.reference, event.data.amount);
+      await confirmPaidOrder(event.data.reference, event.data);
     }
   }
 

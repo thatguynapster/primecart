@@ -12,6 +12,7 @@ import {
   notifySubscriptionNeedsReview,
   notifySubscriptionReceived,
 } from "@/lib/notifications/events";
+import { paymentCovers } from "@/lib/payment-amount";
 import { PaystackError, metadataOf, verifyTransaction } from "@/lib/paystack";
 import { prisma } from "@/lib/prisma";
 
@@ -154,16 +155,14 @@ export async function verifyAndApplySubscriptionPayment(
   const meta = metadataOf(tx.metadata);
   const interval = parseInterval(meta.interval);
   const quotedPesewas = Number(meta.quotedPesewas);
-  const paidPesewas = Number(tx.amount);
 
   if (meta.type !== "subscription") return markReview(reference, "metadata.type is not subscription");
   if (meta.merchantId !== refMerchantId) return markReview(reference, "metadata.merchantId doesn't match the reference");
   if (!interval) return markReview(reference, `unknown interval ${String(meta.interval)}`);
   if (tx.currency !== "GHS") return markReview(reference, `currency ${tx.currency}`);
   if (!Number.isInteger(quotedPesewas) || quotedPesewas <= 0) return markReview(reference, "no quote in metadata");
-  // Number(): the amount can arrive as a string (found live on orders).
-  if (paidPesewas !== quotedPesewas) {
-    return markReview(reference, `paid ${paidPesewas} but quoted ${quotedPesewas}`);
+  if (!paymentCovers(tx, quotedPesewas)) {
+    return markReview(reference, `paid ${tx.amount} but quoted ${quotedPesewas}`);
   }
 
   const merchant: Merchant | null = await prisma.merchant.findUnique({

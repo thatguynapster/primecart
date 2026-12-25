@@ -144,6 +144,7 @@ The production build checks all of these first (`scripts/production-env.mjs`): t
 - [ ] **[Stop] [Keep]** Settings → API Keys & Webhooks, in **Live** mode → copy the live secret key `sk_live_…` for `PAYSTACK_SECRET_KEY`. The public key isn't used.
 - [ ] **[Stop]** Settings → API Keys & Webhooks → Webhook URL: `https://primecart.app/api/webhooks/paystack`. One URL covers orders and subscriptions. Without it no payment is ever confirmed.
 - [ ] **[Stop]** Mobile money and card are both switched on as live payment channels. Shop checkout and subscriptions offer both.
+- [ ] Check Paystack's setting that passes its fee to customers is **off**. PrimeCart pays that fee, and buyers should be charged exactly the total they saw. Payments still confirm if it's on, but buyers and merchants pay more than they were shown.
 - [ ] Test mode webhook is still `https://dev.primecart.app/api/webhooks/paystack`.
 - [ ] Your own settlement account is correct: subscriptions and the 3% go there.
 - [ ] Business name and support details are what buyers should see on the payment page and receipts.
