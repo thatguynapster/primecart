@@ -19,7 +19,7 @@ export default function PrivacyPage() {
   const email = supportEmail();
 
   return (
-    <LegalPage title="Privacy Policy" updated="23 December 2026">
+    <LegalPage title="Privacy Policy" updated="26 December 2026">
       <p>
         PrimeCart is software for shops in Ghana: a tool for inventory, orders, profit and customer records, plus an online storefront. This policy explains what personal data we handle, why, and what you can ask us to do about it. It follows Ghana&rsquo;s Data Protection Act, 2012 (Act 843).
       </p>
@@ -93,6 +93,7 @@ export default function PrivacyPage() {
         <li><strong>GitHub</strong>: runs our daily backup. The backup itself isn&rsquo;t stored there.</li>
         <li><strong>Resend</strong>: sending emails.</li>
         <li><strong>Vercel</strong>: hosting.</li>
+        <li><strong>Zoho</strong>: our support mailbox, if you email us.</li>
         <li><strong>Microsoft Clarity</strong> and <strong>Contentsquare</strong>: how visitors use our home page (section 5).</li>
       </ul>
       <p>

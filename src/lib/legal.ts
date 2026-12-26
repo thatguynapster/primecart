@@ -6,7 +6,7 @@
  */
 export const BUSINESS = {
   name: "PrimeCart",
-  status: "a business based in Ghana. Its business registration is in progress; we’ll add the registration number here once it’s issued",
+  status: "a business based in Ghana. Its business registration is in progress",
   address: "No. 3 Nickel Cl, Ofankor, Accra, Ghana",
   phone: "+233 55 836 0280",
   phoneHref: "tel:+233558360280",
@@ -26,7 +26,7 @@ export function supportEmail(): string {
  * with each merchant's acceptance. Change it, and the date on /terms with it,
  * whenever the Terms change.
  */
-export const TERMS_VERSION = "2026-11-26";
+export const TERMS_VERSION = "2026-12-26";
 
 /** "26 November 2026", for the page. */
 export function formatLegalDate(iso: string): string {

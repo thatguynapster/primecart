@@ -28,6 +28,9 @@ export function SiteFooter() {
           <Link href="/#pricing" className="hover:text-neutral-900">
             Pricing
           </Link>
+          <Link href="/#faq" className="hover:text-neutral-900">
+            FAQ
+          </Link>
           <Link href="/privacy" className="hover:text-neutral-900">
             Privacy
           </Link>
