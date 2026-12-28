@@ -1,8 +1,8 @@
 /**
  * The hero's product preview.
  *
- * Built as markup rather than a screenshot: the real dashboard does not exist
- * yet (Phase 6). Replace with a real screenshot once it ships.
+ * Built as markup rather than a screenshot, so it stays sharp and light. The
+ * menu names match the real dashboard (nocturne/side-rail.tsx).
  *
  * It shows the moment after a storefront order lands — the order notice is
  * visible and the charger's stock has already dropped from 12 to 10 — because
@@ -39,7 +39,7 @@ export function DashboardPreview() {
           <span className="size-2.5 rounded-full bg-neutral-200" />
         </div>
         <div className="ml-1 hidden items-center gap-2 rounded-md bg-neutral-100 px-2.5 py-1 font-mono text-[11px] text-neutral-500 sm:flex">
-          kofi.primecart.app
+          primecart.app/dashboard/products
         </div>
       </div>
 
@@ -55,12 +55,12 @@ export function DashboardPreview() {
             </span>
           </div>
           <nav className="space-y-1">
-            {["Dashboard", "Inventory", "Orders", "Customers", "Reports"].map(
+            {["Overview", "Orders", "Products", "Customers", "Analytics"].map(
               (item) => (
                 <div
                   key={item}
                   className={
-                    item === "Inventory"
+                    item === "Products"
                       ? "rounded-md bg-neutral-100 px-2.5 py-1.5 text-xs font-medium text-neutral-900"
                       : "rounded-md px-2.5 py-1.5 text-xs text-neutral-500"
                   }
@@ -76,7 +76,7 @@ export function DashboardPreview() {
         <div className="min-w-0 flex-1 p-4 sm:p-6">
           <div className="mb-5 flex items-baseline justify-between">
             <h3 className="font-display text-sm font-bold tracking-tight text-neutral-900">
-              Inventory
+              Products
             </h3>
             <span className="text-[11px] text-neutral-400">3 products</span>
           </div>

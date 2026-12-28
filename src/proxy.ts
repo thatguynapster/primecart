@@ -44,6 +44,9 @@ const PUBLIC_EXACT = new Set([
   "/store-unavailable",
   "/privacy",
   "/terms",
+  "/sell-online",
+  "/robots.txt",
+  "/sitemap.xml",
   // The site's link-preview card. Link previewers are never signed in.
   "/opengraph-image",
 ]);
