@@ -1,4 +1,5 @@
 import { aggregate, isoDate, oid } from "@/lib/db/aggregate";
+import { PAGE_SIZE, pageInfo, type PageInfo } from "@/lib/dashboard/pagination";
 import { HAS_HOLD } from "@/lib/orders/expiry-filter";
 import { LEGACY_D16_FEE_CAP_PESEWAS, STOREFRONT_FEE_RATE } from "@/lib/paystack";
 
@@ -322,65 +323,68 @@ export type OrderRow = {
 export async function listOrders(
 	merchantId: string,
 	view: SavedView,
-	limit: number
-): Promise<{ rows: OrderRow[]; total: number }> {
+	requestedPage: unknown
+): Promise<{ rows: OrderRow[]; info: PageInfo }> {
 	const match = {
 		merchantId: oid(merchantId),
 		...viewFilter(view)
 	};
 
-	const [rows, counted] = await Promise.all([
-		aggregate<{
-			_id: { $oid: string };
-			orderNumber: string;
-			customerName?: string;
-			source: string;
-			trafficSource?: { source: string } | null;
-			status: string;
-			paymentStatus: string;
-			stockReserved?: boolean | null;
-			total: number;
-			createdAt: { $date: string };
-		}>("Order", [
-			{ $match: match },
-			{ $sort: { createdAt: -1 } },
-			{ $limit: limit },
-			// shippingAddress is only set when an order has a delivery address —
-			// a manual sale without one (e.g. a walk-in pickup) still has a
-			// Customer record from findOrCreateCustomer, so that is the fallback
-			// rather than "Guest". Storefront orders always have both, so this
-			// only changes behaviour for manual/WhatsApp orders.
-			{
-				$lookup: {
-					from: "Customer",
-					localField: "customerId",
-					foreignField: "_id",
-					as: "matchedCustomer"
-				}
-			},
-			{
-				$project: {
-					orderNumber: 1,
-					source: 1,
-					trafficSource: 1,
-					status: 1,
-					paymentStatus: 1,
-					stockReserved: 1,
-					total: 1,
-					createdAt: 1,
-					customerName: {
-						$ifNull: [
-							"$shippingAddress.name",
-							{ $first: "$matchedCustomer.name" }
-						]
-					}
+	// Counted first: which rows to read depends on how many pages there are.
+	const counted = await aggregate<{ count: number }>("Order", [
+		{ $match: match },
+		{ $count: "count" }
+	]);
+	const info = pageInfo(requestedPage, counted[0]?.count ?? 0);
+
+	const rows = await aggregate<{
+		_id: { $oid: string };
+		orderNumber: string;
+		customerName?: string;
+		source: string;
+		trafficSource?: { source: string } | null;
+		status: string;
+		paymentStatus: string;
+		stockReserved?: boolean | null;
+		total: number;
+		createdAt: { $date: string };
+	}>("Order", [
+		{ $match: match },
+		// _id settles ties, so no order repeats or goes missing between pages.
+		{ $sort: { createdAt: -1, _id: -1 } },
+		{ $skip: info.skip },
+		{ $limit: PAGE_SIZE },
+		// shippingAddress is only set when an order has a delivery address —
+		// a manual sale without one (e.g. a walk-in pickup) still has a
+		// Customer record from findOrCreateCustomer, so that is the fallback
+		// rather than "Guest". Storefront orders always have both, so this
+		// only changes behaviour for manual/WhatsApp orders.
+		{
+			$lookup: {
+				from: "Customer",
+				localField: "customerId",
+				foreignField: "_id",
+				as: "matchedCustomer"
+			}
+		},
+		{
+			$project: {
+				orderNumber: 1,
+				source: 1,
+				trafficSource: 1,
+				status: 1,
+				paymentStatus: 1,
+				stockReserved: 1,
+				total: 1,
+				createdAt: 1,
+				customerName: {
+					$ifNull: [
+						"$shippingAddress.name",
+						{ $first: "$matchedCustomer.name" }
+					]
 				}
 			}
-		]),
-		aggregate<{ count: number }>("Order", [
-			{ $match: match },
-			{ $count: "count" }
-		])
+		}
 	]);
 
 	return {
@@ -396,7 +400,7 @@ export async function listOrders(
 			total: row.total,
 			createdAt: row.createdAt.$date
 		})),
-		total: counted[0]?.count ?? 0
+		info
 	};
 }
 
@@ -447,8 +451,14 @@ export type CustomerRow = {
 
 export async function listCustomers(
 	merchantId: string,
-	limit = 50
-): Promise<CustomerRow[]> {
+	requestedPage: unknown
+): Promise<{ rows: CustomerRow[]; info: PageInfo }> {
+	const counted = await aggregate<{ count: number }>("Customer", [
+		{ $match: { merchantId: oid(merchantId) } },
+		{ $count: "count" }
+	]);
+	const info = pageInfo(requestedPage, counted[0]?.count ?? 0);
+
 	const rows = await aggregate<{
 		_id: { $oid: string };
 		name: string;
@@ -506,11 +516,13 @@ export async function listCustomers(
 				lastOrder: { $first: "$stats.lastOrder" }
 			}
 		},
-		{ $sort: { spent: -1 } },
-		{ $limit: limit }
+		// _id settles ties: many customers have spent the same, often nothing.
+		{ $sort: { spent: -1, _id: -1 } },
+		{ $skip: info.skip },
+		{ $limit: PAGE_SIZE }
 	]);
 
-	return rows.map((row) => ({
+	const customers = rows.map((row) => ({
 		id: row._id.$oid,
 		name: row.name,
 		contact: row.email ?? row.phone ?? "—",
@@ -518,6 +530,8 @@ export async function listCustomers(
 		spent: row.spent,
 		lastOrder: row.lastOrder?.$date ?? null
 	}));
+
+	return { rows: customers, info };
 }
 
 // ---------------------------------------------------------------------------

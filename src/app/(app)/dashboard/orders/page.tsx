@@ -1,13 +1,16 @@
 import Link from "next/link";
 
+import { Pagination } from "@/components/dashboard/nocturne/pagination";
 import { TopBar } from "@/components/dashboard/nocturne/top-bar";
 import {
   Card,
   EmptyState,
   btnPrimary,
+  stickyTh,
 } from "@/components/dashboard/nocturne/ui";
 import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
 import { formatGhs, formatRelativeDate } from "@/lib/format";
+import { pageHref } from "@/lib/dashboard/pagination";
 import { listOrders, type SavedView } from "@/lib/dashboard/queries";
 import { requireDashboardMerchant } from "@/lib/billing/gate";
 import { trafficLabel } from "@/lib/orders/traffic";
@@ -22,8 +25,6 @@ const VIEWS: { key: SavedView; label: string }[] = [
   { key: "storefront", label: "Storefront only" },
   { key: "whatsapp", label: "WhatsApp" },
 ];
-
-const PAGE_SIZE = 25;
 
 /** D-18: a checkout-off storefront order nobody has confirmed yet. */
 function isAwaitingConfirmation(order: {
@@ -74,17 +75,19 @@ export default async function OrdersPage({
   const requested = typeof params.view === "string" ? params.view : "all";
   const view = (VIEWS.some((v) => v.key === requested) ? requested : "all") as SavedView;
 
-  const { rows, total } = await listOrders(merchant.id, view, PAGE_SIZE);
+  const { rows, info } = await listOrders(merchant.id, view, params.page);
+  const hrefFor = (page: number) =>
+    pageHref("/dashboard/orders", page, view === "all" ? {} : { view });
 
   // Carried onto every order link below, so navigating back from a detail
-  // page returns to this exact view instead of always resetting to "All".
-  const backTo = view === "all" ? "/dashboard/orders" : `/dashboard/orders?view=${view}`;
+  // page returns to this exact view and page.
+  const backTo = hrefFor(info.page);
 
   return (
     <>
       <TopBar
         title="Orders"
-        subtitle={`${total} ${total === 1 ? "order" : "orders"} in this view`}
+        subtitle={`${info.total} ${info.total === 1 ? "order" : "orders"} in this view`}
         shopUrl={getStorefrontOrigin(storefront.subdomain)}
         shopLabel={`${storefront.subdomain}.${getRootDomain()}`}
       />
@@ -101,11 +104,10 @@ export default async function OrdersPage({
                     ? "/dashboard/orders"
                     : `/dashboard/orders?view=${item.key}`
                 }
-                className={`rounded-md border px-3 py-1.25 text-xs transition-colors ${
-                  active
+                className={`rounded-md border px-3 py-1.25 text-xs transition-colors ${active
                     ? "border-nk-accent-600 bg-nk-accent-900 text-nk-accent-200"
                     : "border-nk-neutral-800 text-nk-neutral-400 hover:bg-nk-accent-900/50"
-                }`}
+                  }`}
               >
                 {item.label}
               </Link>
@@ -132,106 +134,104 @@ export default async function OrdersPage({
             }
           />
         ) : (
-          <Card className="overflow-hidden">
-            <div className="overflow-auto md:max-h-140">
-              <table className="w-full border-collapse text-sm">
-                <thead>
-                  <tr>
-                    {[
-                      "Order",
-                      "Customer",
-                      "Channel",
-                      "Status",
-                      "Payment",
-                      "Total",
-                      "Placed",
-                    ].map((heading, index) => (
-                      <th
-                        key={heading}
-                        className={`sticky top-0 z-10 bg-nk-neutral-900 px-3 py-2.25 md:px-4 text-xs font-medium tracking-widest text-nk-neutral-400 uppercase ${
-                          index >= 5 ? "text-right" : "text-left"
-                        } ${[1, 2, 4, 6].includes(index) ? "hidden md:table-cell" : ""}`}
-                      >
-                        {heading}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((order) => (
-                    <tr
-                      key={order.id}
-                      className="relative border-t border-nk-neutral-800 transition-colors hover:bg-nk-neutral-800/35"
+          <Card className="@container overflow-clip">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr>
+                  {[
+                    "Order",
+                    "Customer",
+                    "Channel",
+                    "Status",
+                    "Payment",
+                    "Total",
+                    "Placed",
+                  ].map((heading, index) => (
+                    <th
+                      key={heading}
+                      className={`${stickyTh} px-3 py-2.25 md:px-4 text-xs font-medium tracking-widest text-nk-neutral-400 uppercase ${index >= 5 ? "text-right" : "text-left"
+                        } ${[1, 2, 4, 6].includes(index) ? "hidden @3xl:table-cell" : ""}`}
                     >
-                      <td className="px-3 py-2.75 md:px-4 font-medium text-nk-accent-300">
-                        {/* `after:absolute after:inset-0` stretches the hit
-                            target over the whole row, not just this cell —
-                            a table row can't be a Link itself. */}
-                        <Link
-                          href={`/dashboard/orders/${order.id}?from=${encodeURIComponent(backTo)}`}
-                          className="after:absolute after:inset-0 hover:underline"
-                        >
-                          {order.orderNumber}
-                        </Link>
-                        <span className="block text-xs font-normal text-nk-neutral-400 md:hidden">
-                          {order.customer} · {formatRelativeDate(order.createdAt)}
-                        </span>
-                      </td>
-                      <td className="hidden px-3 py-2.75 md:px-4 text-nk-neutral-200 md:table-cell">
-                        {order.customer}
-                      </td>
-                      <td className="hidden px-3 py-2.75 md:px-4 text-nk-neutral-500 md:table-cell">
-                        {titleCase(order.channel)}
-                        {order.trafficSource && (
-                          <span className="block text-xs text-nk-neutral-400">
-                            from {trafficLabel(order.trafficSource)}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.75 md:px-4">
-                        {isAwaitingConfirmation(order) ? (
-                          <span
-                            className="inline-flex rounded-sm border border-nk-accent-700 bg-nk-accent-900 px-2.5 py-0.5 text-xs text-nk-accent-200"
-                            title="Message the buyer to confirm and arrange payment"
-                          >
-                            New — confirm
-                          </span>
-                        ) : (
-                          <span
-                            className={`inline-flex rounded-sm border px-2.5 py-0.5 text-xs ${statusPill(order.status, order.paymentStatus)}`}
-                          >
-                            {statusLabel(order.status, order.paymentStatus)}
-                          </span>
-                        )}
-                      </td>
-                      <td
-                        className={`hidden px-3 py-2.75 md:px-4 md:table-cell ${
-                          order.paymentStatus === "PAID"
-                            ? "text-nk-neutral-300"
-                            : "text-nk-accent-300"
-                        }`}
-                      >
-                        {titleCase(order.paymentStatus)}
-                      </td>
-                      <td className="px-3 py-2.75 md:px-4 text-right font-medium">
-                        {formatGhs(order.total)}
-                      </td>
-                      <td
-                        className="hidden px-3 py-2.75 md:px-4 text-right text-nk-neutral-600 md:table-cell"
-                        title={new Date(order.createdAt).toLocaleString("en-GH")}
-                      >
-                        {formatRelativeDate(order.createdAt)}
-                      </td>
-                    </tr>
+                      {heading}
+                    </th>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((order) => (
+                  <tr
+                    key={order.id}
+                    className="relative border-t border-nk-neutral-800 transition-colors hover:bg-nk-neutral-800/35"
+                  >
+                    <td className="px-3 py-2.75 md:px-4 font-medium text-nk-accent-300">
+                      {/* `after:absolute after:inset-0` stretches the hit
+                          target over the whole row, not just this cell —
+                          a table row can't be a Link itself. */}
+                      <Link
+                        href={`/dashboard/orders/${order.id}?from=${encodeURIComponent(backTo)}`}
+                        className="after:absolute after:inset-0 hover:underline"
+                      >
+                        {order.orderNumber}
+                      </Link>
+                      <span className="block text-xs font-normal wrap-anywhere text-nk-neutral-400 @3xl:hidden">
+                        {order.customer} · {formatRelativeDate(order.createdAt)}
+                      </span>
+                    </td>
+                    <td className="hidden px-3 py-2.75 md:px-4 text-nk-neutral-200 @3xl:table-cell">
+                      {order.customer}
+                    </td>
+                    <td className="hidden px-3 py-2.75 md:px-4 text-nk-neutral-500 @3xl:table-cell">
+                      {titleCase(order.channel)}
+                      {order.trafficSource && (
+                        <span className="block text-xs text-nk-neutral-400">
+                          from {trafficLabel(order.trafficSource)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.75 md:px-4">
+                      {isAwaitingConfirmation(order) ? (
+                        <span
+                          className="inline-flex rounded-sm border border-nk-accent-700 bg-nk-accent-900 px-2.5 py-0.5 text-xs text-nk-accent-200"
+                          title="Message the buyer to confirm and arrange payment"
+                        >
+                          New — confirm
+                        </span>
+                      ) : (
+                        <span
+                          className={`inline-flex rounded-sm border px-2.5 py-0.5 text-xs ${statusPill(order.status, order.paymentStatus)}`}
+                        >
+                          {statusLabel(order.status, order.paymentStatus)}
+                        </span>
+                      )}
+                    </td>
+                    <td
+                      className={`hidden px-3 py-2.75 md:px-4 @3xl:table-cell ${order.paymentStatus === "PAID"
+                          ? "text-nk-neutral-300"
+                          : "text-nk-accent-300"
+                        }`}
+                    >
+                      {titleCase(order.paymentStatus)}
+                    </td>
+                    <td className="px-3 py-2.75 md:px-4 text-right font-medium">
+                      {formatGhs(order.total)}
+                    </td>
+                    <td
+                      className="hidden px-3 py-2.75 md:px-4 text-right text-nk-neutral-600 @3xl:table-cell"
+                      title={new Date(order.createdAt).toLocaleString("en-GH")}
+                    >
+                      {formatRelativeDate(order.createdAt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
 
-            <div className="border-t border-nk-neutral-800 px-4 py-2.25 text-xs text-nk-neutral-600">
-              Showing {rows.length} of {total}{" "}
-              {total === 1 ? "order" : "orders"}
-            </div>
+            <Pagination
+              info={info}
+              shown={rows.length}
+              noun={{ one: "order", many: "orders" }}
+              hrefFor={hrefFor}
+            />
           </Card>
         )}
       </div>

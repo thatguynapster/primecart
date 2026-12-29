@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { Pagination } from "@/components/dashboard/nocturne/pagination";
 import { TopBar } from "@/components/dashboard/nocturne/top-bar";
-import { Avatar, Card, EmptyState, initialsOf } from "@/components/dashboard/nocturne/ui";
+import { Avatar, Card, EmptyState, initialsOf, stickyTh } from "@/components/dashboard/nocturne/ui";
 import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
 import { formatGhs, formatRelativeDate } from "@/lib/format";
 import { getCustomer, getCustomerOrders } from "@/lib/customers/queries";
+import { PAGE_SIZE, pageHref, pageInfo } from "@/lib/dashboard/pagination";
 import { requireDashboardMerchant } from "@/lib/billing/gate";
 
 export const metadata = { title: "Customer — PrimeCart" };
@@ -16,10 +18,17 @@ function titleCase(value: string): string {
 
 export default async function CustomerDetailPage({
   params,
+  searchParams,
 }: PageProps<"/dashboard/customers/[customerId]">) {
   const merchant = await requireDashboardMerchant();
   const storefront = merchant.storefront!;
   const { customerId } = await params;
+  const { from, page } = await searchParams;
+
+  const backHref =
+    typeof from === "string" && from.startsWith("/dashboard/customers")
+      ? from
+      : "/dashboard/customers";
 
   const customer = await getCustomer(merchant.id, customerId);
   if (!customer) notFound();
@@ -28,6 +37,10 @@ export default async function CustomerDetailPage({
   const paidOrders = orders.filter((order) => order.paymentStatus === "PAID");
   const totalSpent = paidOrders.reduce((sum, order) => sum + order.total - (order.deliveryFee ?? 0), 0);
   const lastOrder = orders[0] ?? null;
+
+  // The totals above need every order, so the page is cut from the same list.
+  const info = pageInfo(page, orders.length);
+  const shown = orders.slice(info.skip, info.skip + PAGE_SIZE);
 
   return (
     <>
@@ -40,7 +53,7 @@ export default async function CustomerDetailPage({
 
       <main className="mx-auto w-full max-w-2xl px-5 py-10 sm:px-8 sm:py-14">
       <Link
-        href="/dashboard/customers"
+        href={backHref}
         className="text-sm text-nk-neutral-500 hover:text-nk-text"
       >
         ← Customers
@@ -85,16 +98,16 @@ export default async function CustomerDetailPage({
           <EmptyState title="No orders yet." body="Orders placed by this customer will show up here." />
         </div>
       ) : (
-        <Card className="mt-3 overflow-hidden">
+        <Card className="@container mt-3 overflow-clip">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr>
                 {["Order", "Status", "Payment", "Total", "Placed"].map((heading, index) => (
                   <th
                     key={heading}
-                    className={`bg-nk-neutral-900 px-4 py-2.25 text-xs font-medium tracking-widest text-nk-neutral-400 uppercase ${
+                    className={`${stickyTh} px-3 py-2.25 @xl:px-4 text-xs font-medium tracking-widest text-nk-neutral-400 uppercase ${
                       index >= 3 ? "text-right" : "text-left"
-                    } ${index === 2 || index === 4 ? "hidden sm:table-cell" : ""}`}
+                    } ${index === 2 || index === 4 ? "hidden @xl:table-cell" : ""}`}
                   >
                     {heading}
                   </th>
@@ -102,12 +115,12 @@ export default async function CustomerDetailPage({
               </tr>
             </thead>
             <tbody>
-              {orders.map((order) => (
+              {shown.map((order) => (
                 <tr
                   key={order.id}
                   className="relative border-t border-nk-neutral-800 transition-colors hover:bg-nk-neutral-800/35"
                 >
-                  <td className="px-4 py-2.75 font-medium text-nk-accent-300">
+                  <td className="px-3 py-2.75 @xl:px-4 font-medium text-nk-accent-300">
                     <Link
                       href={`/dashboard/orders/${order.id}`}
                       className="after:absolute after:inset-0 hover:underline"
@@ -115,17 +128,17 @@ export default async function CustomerDetailPage({
                       {order.orderNumber}
                     </Link>
                   </td>
-                  <td className="px-4 py-2.75 text-nk-neutral-300">{titleCase(order.status)}</td>
+                  <td className="px-3 py-2.75 @xl:px-4 text-nk-neutral-300">{titleCase(order.status)}</td>
                   <td
-                    className={`hidden px-4 py-2.75 sm:table-cell ${
+                    className={`hidden px-3 py-2.75 @xl:px-4 @xl:table-cell ${
                       order.paymentStatus === "PAID" ? "text-nk-neutral-300" : "text-nk-accent-300"
                     }`}
                   >
                     {titleCase(order.paymentStatus)}
                   </td>
-                  <td className="px-4 py-2.75 text-right font-medium">{formatGhs(order.total)}</td>
+                  <td className="px-3 py-2.75 @xl:px-4 text-right font-medium">{formatGhs(order.total)}</td>
                   <td
-                    className="hidden px-4 py-2.75 text-right text-nk-neutral-600 sm:table-cell"
+                    className="hidden px-3 py-2.75 @xl:px-4 text-right text-nk-neutral-600 @xl:table-cell"
                     title={new Date(order.createdAt).toLocaleString("en-GH")}
                   >
                     {formatRelativeDate(order.createdAt)}
@@ -134,6 +147,19 @@ export default async function CustomerDetailPage({
               ))}
             </tbody>
           </table>
+          <Pagination
+            info={info}
+            shown={shown.length}
+            noun={{ one: "order", many: "orders" }}
+            hrefFor={(target) =>
+              pageHref(
+                `/dashboard/customers/${customer.id}`,
+                target,
+                typeof from === "string" ? { from: backHref } : {}
+              )
+            }
+            keepScroll
+          />
         </Card>
       )}
       </main>

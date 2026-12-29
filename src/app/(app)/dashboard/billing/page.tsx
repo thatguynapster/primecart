@@ -1,7 +1,9 @@
+import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 
+import { Pagination } from "@/components/dashboard/nocturne/pagination";
 import { TopBar } from "@/components/dashboard/nocturne/top-bar";
-import { Card } from "@/components/dashboard/nocturne/ui";
+import { Card, stickyTh } from "@/components/dashboard/nocturne/ui";
 import { OUTCOME_TEXT } from "@/lib/billing/outcome-text";
 import { getBillingState, getQuotes, stalePendingCutoff } from "@/lib/billing/state";
 import { INTERVALS, parseInterval } from "@/lib/billing/plans";
@@ -11,6 +13,7 @@ import {
   type ApplyOutcome,
 } from "@/lib/billing/subscription";
 import { getRootDomain, getStorefrontOrigin } from "@/lib/domain";
+import { PAGE_SIZE, pageHref, pageInfo } from "@/lib/dashboard/pagination";
 import { formatGhs, formatLongDate } from "@/lib/format";
 import { requireMerchant } from "@/lib/merchant/current";
 import { prisma } from "@/lib/prisma";
@@ -41,7 +44,7 @@ export default async function BillingPage({
 }: PageProps<"/dashboard/billing">) {
   let merchant = await requireMerchant();
   const storefront = merchant.storefront!;
-  const { ref } = await searchParams;
+  const { ref, page } = await searchParams;
 
   let returnOutcome: ApplyOutcome | null = null;
   if (typeof ref === "string" && merchantIdOfReference(ref) === merchant.id) {
@@ -53,16 +56,19 @@ export default async function BillingPage({
 
   const billing = getBillingState(merchant);
   const { quotes } = getQuotes(merchant);
+  const paymentsWhere: Prisma.SubscriptionPaymentWhereInput = {
+    merchantId: merchant.id,
+    OR: [
+      { status: { in: ["SUCCESS", "APPLYING", "REVIEW"] } },
+      { status: "PENDING", createdAt: { gte: stalePendingCutoff() } },
+    ],
+  };
+  const info = pageInfo(page, await prisma.subscriptionPayment.count({ where: paymentsWhere }));
   const payments = await prisma.subscriptionPayment.findMany({
-    where: {
-      merchantId: merchant.id,
-      OR: [
-        { status: { in: ["SUCCESS", "APPLYING", "REVIEW"] } },
-        { status: "PENDING", createdAt: { gte: stalePendingCutoff() } },
-      ],
-    },
-    orderBy: { createdAt: "desc" },
-    take: 24,
+    where: paymentsWhere,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: info.skip,
+    take: PAGE_SIZE,
   });
 
   const statusLine =
@@ -168,44 +174,53 @@ export default async function BillingPage({
           </p>
         </Card>
 
-        <Card className="mt-6 overflow-hidden">
+        <Card className="@container mt-6 overflow-clip">
           <div className="px-6 pt-5 pb-3">
             <h2 className="text-base font-medium tracking-tight">Payment history</h2>
           </div>
           {payments.length === 0 ? (
             <p className="px-6 pb-6 text-sm text-nk-neutral-500">No payments yet.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <>
               <table className="w-full border-collapse text-sm">
                 <thead>
                   <tr className="text-left text-xs tracking-widest text-nk-neutral-500 uppercase">
-                    <th className="px-6 py-2 font-medium">Date</th>
-                    <th className="px-3 py-2 font-medium">Plan</th>
-                    <th className="px-3 py-2 font-medium">Covers</th>
-                    <th className="px-3 py-2 text-right font-medium">Amount</th>
-                    <th className="px-6 py-2 text-right font-medium">Status</th>
+                    <th className={`${stickyTh} px-4 @2xl:px-6 py-2 font-medium`}>Date</th>
+                    <th className={`${stickyTh} hidden px-3 py-2 font-medium @2xl:table-cell`}>Plan</th>
+                    <th className={`${stickyTh} hidden px-3 py-2 font-medium @2xl:table-cell`}>Covers</th>
+                    <th className={`${stickyTh} px-3 py-2 text-right font-medium`}>Amount</th>
+                    <th className={`${stickyTh} px-4 @2xl:px-6 py-2 text-right font-medium`}>Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   {payments.map((payment) => {
                     const interval = parseInterval(payment.interval);
+                    const plan = interval ? INTERVALS[interval].label : payment.interval;
+                    const covers =
+                      payment.periodStart && payment.periodEnd
+                        ? `${formatLongDate(payment.periodStart)} – ${formatLongDate(payment.periodEnd)}`
+                        : null;
                     return (
                       <tr key={payment.id} className="border-t border-nk-neutral-800 align-top">
-                        <td className="px-6 py-3 whitespace-nowrap text-nk-neutral-300">
-                          {formatLongDate(payment.paidAt ?? payment.createdAt)}
+                        <td className="px-4 py-3 @2xl:px-6 text-nk-neutral-300">
+                          <span className="whitespace-nowrap">
+                            {formatLongDate(payment.paidAt ?? payment.createdAt)}
+                          </span>
+                          <span className="block text-xs text-nk-neutral-500 @2xl:hidden">
+                            {plan}
+                            {covers && ` · ${covers}`}
+                          </span>
                         </td>
-                        <td className="px-3 py-3 text-nk-neutral-300">
-                          {interval ? INTERVALS[interval].label : payment.interval}
+                        <td className="hidden px-3 py-3 text-nk-neutral-300 @2xl:table-cell">
+                          {plan}
                         </td>
-                        <td className="px-3 py-3 whitespace-nowrap text-nk-neutral-500">
-                          {payment.periodStart && payment.periodEnd
-                            ? `${formatLongDate(payment.periodStart)} – ${formatLongDate(payment.periodEnd)}`
-                            : "—"}
+                        <td className="hidden px-3 py-3 whitespace-nowrap text-nk-neutral-500 @2xl:table-cell">
+                          {covers ?? "—"}
                         </td>
                         <td className="px-3 py-3 text-right tabular-nums text-nk-text">
                           {formatGhs(payment.amount)}
                         </td>
-                        <td className="px-6 py-3 text-right">
+                        <td className="px-4 py-3 @2xl:px-6 text-right">
                           {payment.status === "PENDING" ? (
                             <span className="inline-flex flex-wrap items-start justify-end gap-2">
                               {payment.authorizationUrl && (
@@ -224,7 +239,14 @@ export default async function BillingPage({
                   })}
                 </tbody>
               </table>
-            </div>
+              <Pagination
+                info={info}
+                shown={payments.length}
+                noun={{ one: "payment", many: "payments" }}
+                hrefFor={(target) => pageHref("/dashboard/billing", target)}
+                keepScroll
+              />
+            </>
           )}
         </Card>
       </main>

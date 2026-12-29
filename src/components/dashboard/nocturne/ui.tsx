@@ -80,6 +80,13 @@ export function Card({
   );
 }
 
+/**
+ * For every `th` in a dashboard table: stays under the top bar (`h-16`) while
+ * the page scrolls. It only works if nothing around the table scrolls or has
+ * `overflow-hidden`; use `overflow-clip` to keep a card's rounded corners.
+ */
+export const stickyTh = "sticky top-16 z-10 bg-nk-neutral-900";
+
 export function CardHeading({ children }: { children: ReactNode }) {
   return (
     <h2 className="text-base leading-tight font-medium tracking-tight">

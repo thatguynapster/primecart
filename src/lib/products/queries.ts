@@ -34,7 +34,7 @@ export async function listProducts(
 
   return prisma.product.findMany({
     where,
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
   });
 }
 

@@ -29,6 +29,6 @@ export async function getCustomerOrders(
 ): Promise<Order[]> {
   return prisma.order.findMany({
     where: { merchantId, customerId },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
 }

@@ -12,6 +12,9 @@ import { ShopLink } from "@/components/dashboard/nocturne/shop-link";
  * Clerk's UserButton replaces the prototype's initials circle — it carries the
  * real session and the sign-out menu, which a static avatar would not.
  *
+ * The height is fixed because sticky table headers (`stickyTh` in ui.tsx) stop
+ * right under it.
+ *
  * `shopUrl`/`shopLabel` are required (not optional) — every page that renders
  * TopBar has a completed storefront by the time it gets here (the dashboard
  * layout redirects anyone without one to onboarding first), so there is never
@@ -29,7 +32,7 @@ export function TopBar({
   shopLabel: string;
 }) {
   return (
-    <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-nk-neutral-800 bg-nk-bg/90 px-4 py-3 sm:px-6 backdrop-blur-md">
+    <header className="sticky top-0 z-30 flex h-16 flex-none items-center gap-3 border-b border-nk-neutral-800 bg-nk-bg/90 px-4 sm:px-6 backdrop-blur-md">
       <div className="min-w-0">
         <div className="truncate text-lg leading-tight font-medium tracking-tight">
           {title}
