@@ -103,8 +103,8 @@ Every service PrimeCart runs on, and what production needs from it. Most already
 
 ### 7b. Domains
 - [x] **[Stop]** Nameservers at the registrar are `ns1.vercel-dns.com` and `ns2.vercel-dns.com` (wildcard certificates need this). Checked 2026-11-26. If they're ever moved, copy every DNS record first, including Zoho's MX and SPF.
-- [ ] **[Stop]** `primecart.app` and `*.primecart.app` are both added, assigned to **Production**, and not redirected.
-- [ ] If `www.primecart.app` is added, it redirects **to** `primecart.app`, never the other way round.
+- [ ] **[Stop]** `www.primecart.app` and `*.primecart.app` are both added, assigned to **Production**, and not redirected.
+- [ ] `primecart.app` redirects **to** `www.primecart.app` (Vercel's recommended setup; decided 2026-12-28). Don't reverse it: the redirect is permanent, so browsers that remember it could loop. Give services that call us (Paystack, cron-job.org) the `www` address, because they may not follow a redirect.
 - [ ] `dev.primecart.app` and `*.dev.primecart.app` still point at `feat/v2`.
 - [ ] Any CAA record allows `letsencrypt.org`.
 
@@ -114,7 +114,7 @@ Never give Preview a production value or the other way round: Preview builds run
 
 | Variable | Value | Without it |
 | --- | --- | --- |
-| `NEXT_PUBLIC_ROOT_DOMAIN` | `primecart.app` (no `https://`, no port) | Shops silently show the marketing site |
+| `NEXT_PUBLIC_ROOT_DOMAIN` | `primecart.app` (no `https://`, no `www`, no port) | Shops silently show the marketing site |
 | `DATABASE_URL` | Part 3, app user | Build fails |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | `pk_live_…` | Every page fails |
 | `CLERK_SECRET_KEY` | `sk_live_…` | Every page fails |
@@ -142,7 +142,7 @@ The production build checks all of these first (`scripts/production-env.mjs`): t
 
 **Paystack, Live mode**
 - [ ] **[Stop] [Keep]** Settings → API Keys & Webhooks, in **Live** mode → copy the live secret key `sk_live_…` for `PAYSTACK_SECRET_KEY`. The public key isn't used.
-- [ ] **[Stop]** Settings → API Keys & Webhooks → Webhook URL: `https://primecart.app/api/webhooks/paystack`. One URL covers orders and subscriptions. Without it no payment is ever confirmed.
+- [ ] **[Stop]** Settings → API Keys & Webhooks → Webhook URL: `https://www.primecart.app/api/webhooks/paystack`. Include the `www`. One URL covers orders and subscriptions. Without it no payment is ever confirmed.
 - [ ] **[Stop]** Mobile money and card are both switched on as live payment channels. Shop checkout and subscriptions offer both.
 - [ ] Check Paystack's setting that passes its fee to customers is **off**. PrimeCart pays that fee, and buyers should be charged exactly the total they saw. Payments still confirm if it's on, but buyers and merchants pay more than they were shown.
 - [ ] Test mode webhook is still `https://dev.primecart.app/api/webhooks/paystack`.
@@ -224,8 +224,8 @@ The production build checks all of these first (`scripts/production-env.mjs`): t
 
 | Check | Expected |
 | --- | --- |
-| `curl -sI https://primecart.app/` | 200. `MIDDLEWARE_INVOCATION_FAILED` means a wrong Clerk key |
-| `curl -sI https://www.primecart.app/` | The marketing site, directly or by redirect |
+| `curl -sI https://www.primecart.app/` | 200. `MIDDLEWARE_INVOCATION_FAILED` means a wrong Clerk key |
+| `curl -sI https://primecart.app/` | 308 to `https://www.primecart.app/` |
 | `curl -sI https://nosuchstore.primecart.app/` | 404 |
 | An existing shop, or one you create | Opens, valid certificate, right branding |
 | `curl -sI https://<shop>.primecart.app/` | No `x-merchant-id` header |
@@ -238,13 +238,13 @@ The production build checks all of these first (`scripts/production-env.mjs`): t
 
 ### 12b. Scheduled jobs (cron-job.org)
 
-All `GET`, with header `Authorization: Bearer <production CRON_SECRET>`, failure emails on. **Test run** each: 200 is right, 401 means the header is wrong, 500 "Not configured" means a missing variable.
+All `GET`, with header `Authorization: Bearer <production CRON_SECRET>`, failure emails on. **Test run** each: 200 is right, 308 means the `www` is missing, 401 means the header is wrong, 500 "Not configured" means a missing variable.
 
 | Job | URL | Schedule |
 | --- | --- | --- |
-| Expire orders, payment reminders, email retries | `https://primecart.app/api/cron/expire-orders` | Every 5 minutes |
-| Billing reminders | `https://primecart.app/api/cron/billing-reminders` | Daily, 08:00 GMT |
-| Dormant shops digest | `https://primecart.app/api/cron/dormant-digest` | Weekly |
+| Expire orders, payment reminders, email retries | `https://www.primecart.app/api/cron/expire-orders` | Every 5 minutes |
+| Billing reminders | `https://www.primecart.app/api/cron/billing-reminders` | Daily, 08:00 GMT |
+| Dormant shops digest | `https://www.primecart.app/api/cron/dormant-digest` | Weekly |
 
 - [ ] All three created and test-run. **Delete any old `expire-trials` job.**
 - [ ] Dev jobs still point at `dev.primecart.app` with dev's secret. Never mix them.

@@ -547,7 +547,7 @@ Run this cleanup function using a cron job configured to fire every 5 minutes. U
 
 **Setup on cron-job.org** — the project owner configures this job; the coding agent builds and secures the endpoint and supplies these settings:
 
-- URL: `https://primecart.app/api/cron/expire-orders`
+- URL: `https://www.primecart.app/api/cron/expire-orders`
 - Schedule: every 5 minutes (`*/5 * * * *`)
 - Method: GET or POST
 - Add a custom request header: `Authorization: Bearer <CRON_SECRET>`

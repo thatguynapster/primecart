@@ -55,7 +55,7 @@ Then walk through the checklist in §6 below on `aura-stone.dev.primecart.app` w
 | Job | URL | Schedule | Notes |
 | --- | --- | --- | --- |
 | Order expiry + reminders | `…/api/cron/expire-orders` | every 5 min | **Existing job, no change.** Now also sends the 30-minute payment reminder. |
-| Billing reminders | `https://primecart.app/api/cron/billing-reminders` | **daily** (e.g. 08:00 GMT) | **New.** Same `Authorization: Bearer <CRON_SECRET>` header. Trial-ending / renewal / expired emails. |
+| Billing reminders | `https://www.primecart.app/api/cron/billing-reminders` | **daily** (e.g. 08:00 GMT) | **New.** Same `Authorization: Bearer <CRON_SECRET>` header. Trial-ending / renewal / expired emails. |
 
 The first trials end about 14 days after the production deploy. The billing-reminder job needs to exist by then (first email goes 3 days before).
 
@@ -133,7 +133,7 @@ First day (2026-11-23), to check on dev:
 1. Tell both merchants (brief §8): checkout is now **off**; shoppers order and they arrange payment on WhatsApp; they can switch it back on in Settings (no payout setup needed, their subaccounts are kept); 14-day trial starts at deploy.
 2. Steps 1–2 done. Merge to the production branch.
 3. Build log: `Backup uploaded: r2://primecart-backups/production/…` and the D-18 backfill summary with `"onboardedStillMissing":0`.
-4. Set Paystack **live** webhook is unchanged (`https://primecart.app/api/webhooks/paystack`): subscription payments use the same URL.
+4. Set the Paystack **live** webhook, with the `www` (`https://www.primecart.app/api/webhooks/paystack`): subscription payments use the same URL.
 5. One live monthly payment on a test merchant, then refund it from the Paystack dashboard.
 
 ## What changed for merchants, in one paragraph (for your message to them)

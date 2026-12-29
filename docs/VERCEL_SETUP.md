@@ -40,7 +40,7 @@ Add these in **Settings → Environment Variables**, for the Production environm
 | `CRON_SECRET` | long random string; the same value goes in cron-job.org (Phase 9) |
 | `R2_*` (5 vars) | when R2 is set up (Phase 7) |
 
-> `NEXT_PUBLIC_ROOT_DOMAIN` is the one that breaks subdomain routing if it is wrong. It is `localhost:3000` locally; in production it must be `primecart.app` with **no protocol and no port**. If it is left at the default, every storefront resolves to the marketing site instead.
+> `NEXT_PUBLIC_ROOT_DOMAIN` is the one that breaks subdomain routing if it is wrong. It is `localhost:3000` locally; in production it must be `primecart.app` with **no protocol, no `www` and no port**. If it is left at the default, every storefront resolves to the marketing site instead.
 
 **MongoDB Atlas:** allow access from Vercel. Atlas blocks by IP by default and Vercel's functions do not have fixed IPs, so either allow `0.0.0.0/0` (relying on credentials for security) or configure Atlas Private Endpoints. Without this the deploy builds fine and then fails at runtime on every database call.
 
@@ -58,7 +58,7 @@ Add these in **Settings → Environment Variables**, for the Production environm
 
 In **Settings → Domains**:
 
-1. Add the apex domain `primecart.app`.
+1. Add the apex domain `primecart.app` and accept Vercel's suggestion to redirect it to `www.primecart.app`.
 2. Add the wildcard domain `*.primecart.app`.
 
 Adding the wildcard automatically switches the project to Vercel's nameservers and shows you the values to use.
@@ -122,7 +122,7 @@ Vercel Cron needs a Pro plan, so the handover specifies cron-job.org instead. Be
 
 1. Sign in at [cron-job.org](https://cron-job.org) → **Cronjobs** → **Create cronjob**.
 2. **Title** — "PrimeCart · expire abandoned orders".
-3. **URL** — `https://primecart.app/api/cron/expire-orders`
+3. **URL** — `https://www.primecart.app/api/cron/expire-orders`
 4. **Execution schedule** — choose *Every 5 minutes*, or the custom option with minutes `0,5,10,…,55` and every hour, day, month and weekday. (The API models this as minute arrays; the dashboard offers the interval directly.)
 5. Open **Advanced** → **Headers**. Add one:
 
@@ -139,7 +139,7 @@ Vercel Cron needs a Pro plan, so the handover specifies cron-job.org instead. Be
 Same procedure, different URL and schedule. Superseded the original "expire trials" job when the subscription model was replaced with D-16/D-17 (2026-08-24) — there is no trial to expire any more, but a weekly check for inactive shops replaced it.
 
 - **Title** — "PrimeCart · dormant shop digest"
-- **URL** — `https://primecart.app/api/cron/dormant-digest`
+- **URL** — `https://www.primecart.app/api/cron/dormant-digest`
 - **Schedule** — once weekly
 - **Same** `Authorization` header
 - Also needs `ADMIN_NOTIFICATION_EMAIL` set in the Production environment — the endpoint refuses to run without it, the same way it refuses without `CRON_SECRET`.
@@ -172,7 +172,7 @@ Same procedure, different URL and schedule. Superseded the original "expire tria
    | Environment | URL |
    | --- | --- |
    | Test mode | `https://dev.primecart.app/api/webhooks/paystack` |
-   | Live mode | `https://primecart.app/api/webhooks/paystack` |
+   | Live mode | `https://www.primecart.app/api/webhooks/paystack` |
 
    Paystack's Test/Live toggle (top-right of the dashboard) switches which webhook URL you are editing — set both, one at a time.
 4. Save. No further action needed — `verifySignature()` in the route already validates every delivery against `PAYSTACK_SECRET_KEY`, so this is the only missing piece.
@@ -201,7 +201,7 @@ I will then confirm:
 
 | Check | Expected |
 | --- | --- |
-| `primecart.app` | 200, marketing site |
+| `primecart.app` | 308 to `www.primecart.app` |
 | `www.primecart.app` | 200, marketing site (not treated as a store) |
 | `<merchant>.primecart.app` for a real merchant | 200, that merchant's storefront |
 | `nosuchstore.primecart.app` | 404 `Store not found` |
